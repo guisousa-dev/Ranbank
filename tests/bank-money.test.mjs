@@ -1,0 +1,372 @@
+import assert from "node:assert/strict";
+import test, { before } from "node:test";
+import { createLocalDb } from "../scripts/local-db.mjs";
+
+let local;
+before(async () => { local = await createLocalDb(); });
+
+/** Uma pessoa usando o banco: guarda o cookie e chama a API como o site faz. */
+class Person {
+  cookie = "";
+  async call(method, path, body, headers = {}) {
+    const request = new Request(`https://ranbank.test/api/${path}`, { method, headers: { "content-type": "application/json", cookie: this.cookie, ...headers }, body: body === undefined ? undefined : JSON.stringify(body) });
+    const response = await local.handle(request, path.split("?")[0]);
+    const cookie = response.headers.get("set-cookie");
+    if (cookie) this.cookie = cookie.split(";")[0];
+    return { status: response.status, data: await response.json().catch(() => null) };
+  }
+  async ok(method, path, body, headers) {
+    const result = await this.call(method, path, body, headers);
+    assert.ok(result.status < 300, `${method} ${path}: ${result.status} ${JSON.stringify(result.data)}`);
+    return result.data;
+  }
+  async refused(method, path, body, pattern, status = 422) {
+    const result = await this.call(method, path, body);
+    assert.equal(result.status, status, `${method} ${path}: ${JSON.stringify(result.data)}`);
+    assert.match(result.data.message, pattern);
+  }
+  balance = async () => (await this.ok("GET", "dashboard")).balance;
+}
+
+let count = 0;
+const PIN = "2222";
+async function adult(name) {
+  const n = String(++count).padStart(9, "0");
+  const person = new Person();
+  person.email = `pessoa${n}@exemplo.test`;
+  const made = await person.ok("POST", "demo-accounts", { customerName: name, documentId: `10${n}`, email: person.email, phoneNumber: `61${n}`, accessPin: "1111", transactionPin: PIN });
+  person.id = made.accountId;
+  return person;
+}
+async function child(guardian, options = {}) {
+  const made = await guardian.ok("POST", "familia/filhos", { nickname: "Lua", avatar: "coruja", accessPin: "3333", childPin: "4444", mode: "PEDE", consent: true, transactionPin: PIN, ...options });
+  const person = new Person();
+  await person.ok("POST", "auth/login", { identification: made.accountNumber, pin: "3333" });
+  person.id = made.id;
+  return person;
+}
+const give = (person, amount) => local.sql.query(`SELECT rb_transfer(9000001,$1::bigint,$2::numeric,'a','b','c','d')`, [person.id, amount]);
+/** Todo o dinheiro do banco somado: saldos, cofrinhos e potes de doação. Nunca pode mudar depois de aberto. */
+async function total() {
+  const rows = await local.sql.query(`SELECT (SELECT SUM(balance+savings_balance) FROM bank_accounts)+(SELECT COALESCE(SUM(donate_balance),0) FROM bank_family) AS total`);
+  return Number(rows[0].total).toFixed(2);
+}
+const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+
+test("Pix acontece inteiro ou não acontece, e um envio repetido vale uma vez", async () => {
+  const ana = await adult("Ana Silva"); const beto = await adult("Beto Souza");
+  const before = await total();
+  const key = { "idempotency-key": "mesmo-envio" };
+  const first = await ana.ok("POST", "pix/transfers", { pixKey: beto.email, amount: 50, transactionPin: PIN }, key);
+  const again = await ana.ok("POST", "pix/transfers", { pixKey: beto.email, amount: 50, transactionPin: PIN }, key);
+  assert.equal(first.transferId, again.transferId);
+  assert.equal(await ana.balance(), 150);
+  assert.equal(await beto.balance(), 250);
+  await ana.refused("POST", "pix/transfers", { pixKey: beto.email, amount: 150.01, transactionPin: PIN }, /Saldo insuficiente/);
+  for (const amount of ["abc", "NaN", -5, 0, 0.001, 1e12, null, "1e400"]) await ana.refused("POST", "pix/transfers", { pixKey: beto.email, amount, transactionPin: PIN }, /valor positivo/);
+  await ana.refused("POST", "pix/transfers", { pixKey: beto.email, amount: 1, transactionPin: "0000" }, /Senha/, 401);
+  assert.equal(await ana.balance(), 150);
+  assert.equal(await total(), before);
+});
+
+test("vários envios ao mesmo tempo nunca deixam a conta negativa", async () => {
+  const ana = await adult("Ana Lima"); const beto = await adult("Beto Reis");
+  const results = await Promise.all(Array.from({ length: 6 }, () => ana.call("POST", "pix/transfers", { pixKey: beto.email, amount: 80, transactionPin: PIN })));
+  assert.equal(results.filter((result) => result.status === 201).length, 2);
+  assert.equal(await ana.balance(), 40);
+  assert.equal(await beto.balance(), 360);
+  await assert.rejects(async () => { await local.sql.query(`UPDATE bank_accounts SET balance=balance-1000 WHERE id=$1`, [ana.id]); }, /Saldo insuficiente/);
+});
+
+test("se um passo falha, os anteriores são desfeitos", async () => {
+  const { atomically, transferStep } = await import("../app/api/[...path]/bank-core.ts");
+  const ana = await adult("Ana Dias"); const beto = await adult("Beto Dias");
+  await assert.rejects(atomically(local.sql, [
+    transferStep({ from: ana.id, to: beto.id, amount: 30, outTitle: "a", inTitle: "b", outDetail: "", inDetail: "" }),
+    [`SELECT rb_require(FALSE,'parou aqui')`],
+  ]), /parou aqui/);
+  assert.equal(await ana.balance(), 200);
+  assert.equal(await beto.balance(), 200);
+});
+
+test("o boleto pago cai na conta de quem emitiu, com multa e juros no atraso", async () => {
+  const ana = await adult("Ana Costa"); const beto = await adult("Beto Costa");
+  const bill = await beto.ok("POST", "banking/bills/issue", { description: "Aula de violão", amount: 60, dueDate: inDays(3), pixKey: ana.email });
+  assert.match(bill.code, /^000\d{44}$/);
+  assert.equal((await ana.ok("GET", "banking/bills")).toPay[0].total, 60);
+  await ana.refused("POST", "banking/bills", { barcode: "1".repeat(47), transactionPin: PIN }, /não existe/);
+  await ana.ok("POST", "banking/bills", { barcode: bill.code, expectedAmount: 60, transactionPin: PIN });
+  assert.equal(await ana.balance(), 140);
+  assert.equal(await beto.balance(), 260);
+  await ana.refused("POST", "banking/bills", { barcode: bill.code, transactionPin: PIN }, /já foi pago/);
+
+  const late = await beto.ok("POST", "banking/bills/issue", { description: "Mensalidade", amount: 100, dueDate: inDays(1), pixKey: ana.email });
+  await local.sql.query(`UPDATE bank_bills SET due_date=rb_today()-30 WHERE code=$1`, [late.code]);
+  const seen = await ana.ok("GET", "banking/bills");
+  assert.equal(seen.toPay.find((item) => item.code === late.code).total, 103); // 2% de multa + 1% do mês
+  assert.equal(seen.overdue, 103);
+  assert.ok((await ana.ok("GET", "notifications")).some((item) => item.title === "Boleto vencido"));
+  // Dívida atrasada limita o crédito.
+  await ana.refused("PUT", "banking/card/limit", { limit: 900, transactionPin: PIN }, /boletos vencidos/);
+  await ana.ok("PUT", "banking/card/limit", { limit: 300, transactionPin: PIN });
+  await ana.refused("POST", "banking/bills", { barcode: late.code, expectedAmount: 100, transactionPin: PIN }, /mudou/);
+  await ana.ok("POST", "banking/bills", { barcode: late.code, expectedAmount: 103, transactionPin: PIN });
+  await ana.ok("PUT", "banking/card/limit", { limit: 900, transactionPin: PIN });
+  assert.equal(await beto.balance(), 363);
+});
+
+test("só quem emitiu cancela o boleto", async () => {
+  const ana = await adult("Ana Melo"); const beto = await adult("Beto Melo");
+  const bill = await beto.ok("POST", "banking/bills/issue", { description: "Teste", amount: 10, dueDate: inDays(2) });
+  await ana.refused("PATCH", `banking/bills/${bill.id}/cancel`, {}, /não pode ser cancelado/);
+  await beto.ok("PATCH", `banking/bills/${bill.id}/cancel`, {});
+  await ana.refused("POST", "banking/bills", { barcode: bill.code, transactionPin: PIN }, /cancelado/);
+});
+
+test("o Pix agendado acontece no dia, e sem saldo avisa em vez de negativar", async () => {
+  const ana = await adult("Ana Prado"); const beto = await adult("Beto Prado");
+  const made = await ana.ok("POST", "banking/schedules", { pixKey: beto.email, amount: 40, scheduledDate: inDays(5), transactionPin: PIN });
+  const big = await ana.ok("POST", "banking/schedules", { pixKey: beto.email, amount: 190, scheduledDate: inDays(6), transactionPin: PIN });
+  const gone = await ana.ok("POST", "banking/schedules", { pixKey: beto.email, amount: 5, scheduledDate: inDays(6), transactionPin: PIN });
+  await ana.ok("DELETE", `banking/schedules/${gone.id}`);
+  assert.equal(await ana.balance(), 200);
+  await local.sql.query(`UPDATE scheduled_operation SET scheduled_date=rb_today() WHERE account_id=$1`, [ana.id]);
+  const overview = await ana.ok("GET", "banking/overview");
+  const status = Object.fromEntries(overview.schedules.map((item) => [item.id, item.status]));
+  assert.deepEqual([status[made.id], status[big.id], status[gone.id]], ["CONCLUIDO", "FALHOU", "CANCELADO"]);
+  assert.match(overview.schedules[0].scheduledDate, /^\d{4}-\d{2}-\d{2}$/);
+  assert.equal(await ana.balance(), 160);
+  assert.equal(await beto.balance(), 240);
+});
+
+test("o cofrinho rende com o tempo e o total do banco continua o mesmo", async () => {
+  const ana = await adult("Ana Rocha");
+  await ana.ok("POST", "banking/savings/deposit", { amount: 100, transactionPin: PIN });
+  const before = await total();
+  await local.sql.query(`SELECT rb_advance($1::bigint,30)`, [ana.id]);
+  let overview = await ana.ok("GET", "banking/overview");
+  assert.equal(overview.savingsBalance, 101.05);
+  assert.equal(overview.savings.total, 1.05);
+  await local.sql.query(`SELECT rb_advance($1::bigint,15)`, [ana.id]);
+  overview = await ana.ok("GET", "banking/overview");
+  assert.equal(overview.savingsBalance, 101.05);
+  assert.equal(overview.savings.accrued, 0.52);
+  assert.equal(await total(), before);
+  await ana.refused("POST", "banking/savings/withdraw", { amount: 500, transactionPin: PIN }, /cofrinho/);
+  await ana.refused("POST", "banking/savings/deposit", { amount: 500, transactionPin: PIN }, /Saldo insuficiente/);
+});
+
+test("conta da criança: sem dados pessoais, com consentimento e só para o próprio responsável", async () => {
+  const mae = await adult("Maria Alves"); const outro = await adult("Outro Adulto");
+  const base = { nickname: "Lua", avatar: "coruja", accessPin: "3333", childPin: "4444", mode: "PEDE", consent: true, transactionPin: PIN };
+  await mae.refused("POST", "familia/filhos", { ...base, consent: false }, /responsável/);
+  await mae.refused("POST", "familia/filhos", { ...base, nickname: "12345678901" }, /apelido/);
+  await mae.refused("POST", "familia/filhos", { ...base, transactionPin: "9999" }, /Senha/, 401);
+  const lua = await child(mae);
+  const [row] = await local.sql.query(`SELECT document_id,email,phone_number,card_limit FROM bank_accounts WHERE id=$1`, [lua.id]);
+  assert.deepEqual([row.document_id, row.email, row.phone_number, Number(row.card_limit)], [null, null, null, 0]);
+  await outro.refused("PATCH", `familia/filhos/${lua.id}`, { paused: true }, /não encontrada/, 404);
+  await lua.refused("PATCH", `familia/filhos/${lua.id}`, { mode: "LIVRE" }, /não encontrada/, 404);
+  await lua.refused("POST", "familia/filhos", base, /adulta/, 403);
+  await lua.refused("POST", "banking/bills/issue", { description: "x" }, /adultas/, 403);
+  await lua.refused("PUT", "banking/card/limit", { limit: 100, transactionPin: "4444" }, /cartão/, 403);
+  await lua.refused("POST", "pix/keys", { type: "EMAIL", value: "a@b.co" }, /chave aleatória/);
+  // Sem e-mail cadastrado, ninguém recupera a senha da criança mandando "null".
+  await new Person().refused("POST", "auth/recover-pin", { identification: String(lua.id), email: "null", transactionPin: "4444", newAccessPin: "5555" }, /validar/, 401);
+  assert.equal((await outro.ok("GET", "familia")).children.length, 0);
+  const admin = await local.sql.query(`SELECT 1 FROM bank_accounts WHERE id=$1 AND role IN ('CUSTOMER','ADMIN')`, [lua.id]);
+  assert.equal(admin.length, 0);
+});
+
+test("a criança pede, o responsável decide, e o dinheiro só sai uma vez", async () => {
+  const pai = await adult("Pedro Nunes"); const amigo = await adult("Amigo Nunes"); const lua = await child(pai);
+  await pai.ok("POST", `familia/filhos/${lua.id}/enviar`, { amount: 50, transactionPin: PIN });
+  const asked = await lua.call("POST", "pix/transfers", { pixKey: amigo.email, amount: 10, transactionPin: "4444" });
+  assert.equal(asked.status, 202);
+  assert.equal(await lua.balance(), 50);
+  const request = (await pai.ok("GET", "familia")).children[0].requests[0];
+  await lua.refused("PATCH", `familia/pedidos/${request.id}`, { action: "aprovar" }, /Só o responsável/, 403);
+  await amigo.refused("PATCH", `familia/pedidos/${request.id}`, { action: "aprovar" }, /Não encontrado/, 404);
+  await pai.ok("PATCH", `familia/pedidos/${request.id}`, { action: "aprovar" });
+  await pai.refused("PATCH", `familia/pedidos/${request.id}`, { action: "aprovar" }, /já foi respondido/);
+  assert.equal(await lua.balance(), 40);
+  assert.equal(await amigo.balance(), 210);
+
+  await lua.ok("POST", "familia/pedidos", { type: "COMPRA", amount: 500, description: "Videogame" });
+  const buy = (await pai.ok("GET", "familia")).children[0].requests.find((item) => item.type === "COMPRA");
+  await pai.refused("PATCH", `familia/pedidos/${buy.id}`, { action: "aprovar" }, /Saldo insuficiente/);
+  assert.equal((await pai.ok("GET", "familia")).children[0].requests.find((item) => item.id === buy.id).status, "PENDENTE");
+  await pai.ok("PATCH", `familia/pedidos/${buy.id}`, { action: "recusar", reply: "Vamos juntar mais" });
+  assert.equal((await lua.ok("GET", "familia")).me.requests.find((item) => item.id === buy.id).reply, "Vamos juntar mais");
+
+  await lua.ok("POST", "familia/pedidos", { type: "EXTRA", amount: 15, description: "Lanche do passeio" });
+  const extra = (await pai.ok("GET", "familia")).children[0].requests.find((item) => item.type === "EXTRA");
+  await pai.refused("PATCH", `familia/pedidos/${extra.id}`, { action: "aprovar", transactionPin: "0000" }, /Senha/, 401);
+  await pai.ok("PATCH", `familia/pedidos/${extra.id}`, { action: "aprovar", transactionPin: PIN });
+  assert.equal(await lua.balance(), 55);
+  assert.equal(await pai.balance(), 135);
+});
+
+test("limite por compra, limite da semana, pausa e autonomia", async () => {
+  const mae = await adult("Marta Luz"); const amigo = await adult("Amigo Luz"); const sol = await child(mae, { nickname: "Sol", mode: "LIMITE" });
+  await mae.ok("POST", `familia/filhos/${sol.id}/enviar`, { amount: 100, transactionPin: PIN });
+  await mae.refused("PATCH", `familia/filhos/${sol.id}`, { perOp: 40, weekly: 30 }, /caber no limite/);
+  await mae.ok("PATCH", `familia/filhos/${sol.id}`, { perOp: 20, weekly: 30 });
+  const pay = (amount) => sol.call("POST", "pix/transfers", { pixKey: amigo.email, amount, transactionPin: "4444" });
+  assert.equal((await pay(20)).status, 201);
+  assert.equal((await pay(10.01)).status, 202); // passa da semana
+  assert.equal((await pay(10)).status, 201);
+  await mae.ok("PATCH", `familia/filhos/${sol.id}`, { mode: "LIVRE" });
+  assert.equal((await pay(50)).status, 201);
+  await mae.ok("PATCH", `familia/filhos/${sol.id}`, { paused: true });
+  const paused = await pay(1);
+  assert.equal(paused.status, 422);
+  assert.match(paused.data.message, /pausada/);
+  assert.equal(await sol.balance(), 20);
+});
+
+test("mesada se divide em gastar, guardar e doar, e avisa quando falta saldo", async () => {
+  const mae = await adult("Marta Reis"); const lua = await child(mae);
+  const before = await total();
+  await mae.refused("PATCH", `familia/filhos/${lua.id}`, { savePct: 70, donatePct: 40 }, /100%/);
+  await mae.ok("PATCH", `familia/filhos/${lua.id}`, { savePct: 30, donatePct: 10 });
+  await mae.ok("POST", `familia/filhos/${lua.id}/mesada`, { amount: 50, freq: "SEMANAL", startNow: true, transactionPin: PIN });
+  let me = (await lua.ok("GET", "familia")).me;
+  assert.deepEqual([me.balance, me.savings, me.donate], [30, 15, 5]);
+  await lua.refused("POST", "familia/doar", { amount: 6, transactionPin: "4444" }, /pote/);
+  await lua.ok("POST", "familia/doar", { amount: 5, transactionPin: "4444" });
+  assert.equal(await total(), before);
+  // Passando um mês: quatro semanas de mesada, mas só três cabem no saldo de quem paga.
+  await mae.ok("POST", `familia/filhos/${lua.id}/avancar`, {});
+  me = (await lua.ok("GET", "familia")).me;
+  assert.equal(await mae.balance(), 0);
+  assert.equal(me.balance, 120);
+  assert.ok((await mae.ok("GET", "notifications")).some((item) => item.title === "Mesada não enviada"));
+  assert.equal(await total(), before);
+  await mae.ok("POST", `familia/filhos/${lua.id}/mesada`, { amount: 0 });
+  assert.equal((await lua.ok("GET", "familia")).me.allowance, null);
+});
+
+test("tarefa paga uma vez só, meta e bônus da família", async () => {
+  const pai = await adult("Paulo Cruz"); const lua = await child(pai);
+  await pai.ok("POST", `familia/filhos/${lua.id}/tarefas`, { title: "Arrumar o quarto", reward: 12.5 });
+  const task = (await lua.ok("GET", "familia")).me.tasks[0];
+  await pai.refused("PATCH", `familia/tarefas/${task.id}`, { action: "pagar", transactionPin: PIN }, /não está esperando/);
+  await lua.ok("PATCH", `familia/tarefas/${task.id}`, { action: "feita" });
+  await lua.refused("PATCH", `familia/tarefas/${task.id}`, { action: "pagar" }, /não permitida/, 403);
+  await pai.ok("PATCH", `familia/tarefas/${task.id}`, { action: "pagar", transactionPin: PIN });
+  await pai.refused("PATCH", `familia/tarefas/${task.id}`, { action: "pagar", transactionPin: PIN }, /não está esperando/);
+  assert.equal(await lua.balance(), 12.5);
+  await lua.ok("PUT", "familia/meta", { name: "Bicicleta", target: 400 });
+  await lua.ok("POST", "banking/savings/deposit", { amount: 10, transactionPin: "4444" });
+  await pai.ok("PATCH", `familia/filhos/${lua.id}`, { bonusRate: 10 });
+  const before = await total();
+  await pai.ok("POST", `familia/filhos/${lua.id}/avancar`, {});
+  const me = (await lua.ok("GET", "familia")).me;
+  assert.equal(me.savings, 11.1); // R$ 10 + 1,05% do banco + 10% da família
+  assert.deepEqual(me.goal, { name: "Bicicleta", target: 400 });
+  assert.equal(await pai.balance(), 186.5);
+  assert.equal(await total(), before);
+});
+
+test("encerrar a conta da criança devolve o saldo e apaga o apelido", async () => {
+  const mae = await adult("Marta Vaz"); const lua = await child(mae, { nickname: "Estrela" });
+  await mae.ok("POST", `familia/filhos/${lua.id}/enviar`, { amount: 80, transactionPin: PIN });
+  await lua.ok("POST", "banking/savings/deposit", { amount: 30, transactionPin: "4444" });
+  const before = await total();
+  await mae.ok("DELETE", `familia/filhos/${lua.id}`, { transactionPin: PIN });
+  assert.equal(await mae.balance(), 200);
+  assert.equal(await total(), before);
+  assert.equal((await lua.call("GET", "dashboard")).status, 401);
+  const left = await local.sql.query(`SELECT 1 FROM bank_transactions WHERE detail LIKE '%Estrela%' UNION ALL SELECT 1 FROM bank_accounts WHERE customer_name LIKE '%Estrela%' UNION ALL SELECT 1 FROM notifications WHERE message LIKE '%Estrela%' OR title LIKE '%Estrela%'`);
+  assert.equal(left.length, 0);
+});
+
+test("turma: criança só entra com autorização, e o professor só vê a carteira da turma", async () => {
+  const prof = await adult("Paula Prof"); const mae = await adult("Mãe Turma"); const lua = await child(mae); const ana = await adult("Ana Aluna"); const fora = await adult("De Fora");
+  const before = await total();
+  const { id } = await prof.ok("POST", "turmas", { name: "8º ano B", initial: 1000, welcome: 100 });
+  const code = (await prof.ok("GET", `turmas/${id}`)).code;
+  await lua.refused("POST", "turmas", { name: "Minha turma", initial: 10 }, /adulta/, 403);
+  await lua.refused("POST", "turmas/entrar", { code: "ZZZZZZ" }, /Não achamos/, 404);
+  assert.equal((await lua.call("POST", "turmas/entrar", { code })).status, 202);
+  assert.equal((await lua.ok("GET", `turmas/${id}`)).role, "WAITING");
+  await lua.refused("POST", `turmas/${id}/guardar`, { amount: 1 }, /desconhecida/, 404);
+  const wait = (await mae.ok("GET", "turmas")).children[0];
+  await fora.refused("PATCH", `turmas/autorizar/${wait.memberId}`, { allow: true }, /não encontrado/, 404);
+  await prof.refused("PATCH", `turmas/autorizar/${wait.memberId}`, { allow: true }, /não encontrado/, 404);
+  await mae.ok("PATCH", `turmas/autorizar/${wait.memberId}`, { allow: true });
+  await ana.ok("POST", "turmas/entrar", { code });
+  await ana.refused("POST", "turmas/entrar", { code }, /já entrou/);
+  await fora.refused("GET", `turmas/${id}`, undefined, /não encontrada/, 404);
+  const room = await prof.ok("GET", `turmas/${id}`);
+  assert.deepEqual(room.members.map((member) => [member.nickname, member.balance]), [["Ana", 100], ["Lua", 100]]);
+  assert.equal(room.treasury, 800);
+  assert.ok(!JSON.stringify(room).includes("accountNumber"));
+  const student = await lua.ok("GET", `turmas/${id}`);
+  assert.equal(student.balance, 100);
+  assert.ok(!JSON.stringify(student).includes("Ana"), "um aluno não vê o outro");
+  await lua.refused("POST", `turmas/${id}/emitir`, { amount: 10 }, /desconhecida/, 404);
+  assert.equal(await total(), before);
+});
+
+test("turma: prêmio, cobrança sem negativo, lojinha, boleto, juros e encerramento", async () => {
+  const prof = await adult("Paulo Prof"); const ana = await adult("Ana Turma"); const bia = await adult("Bia Turma");
+  const before = await total();
+  const { id } = await prof.ok("POST", "turmas", { name: "Turma Z", initial: 500, welcome: 50 });
+  const { code } = await prof.ok("GET", `turmas/${id}`);
+  await ana.ok("POST", "turmas/entrar", { code }); await bia.ok("POST", "turmas/entrar", { code });
+  let room = await prof.ok("GET", `turmas/${id}`);
+  const ids = Object.fromEntries(room.members.map((member) => [member.nickname, member.id]));
+  await prof.ok("POST", `turmas/${id}/premiar`, { memberIds: [ids.Ana], amount: 30, reason: "Boa apresentação" });
+  await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [ids.Ana, ids.Bia], amount: 300, reason: "Demais" }, /Saldo insuficiente/);
+  assert.equal((await prof.ok("GET", `turmas/${id}`)).treasury, 370);
+  await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [], amount: 1, reason: "nada" }, /pelo menos um/);
+  const charged = await prof.ok("POST", `turmas/${id}/cobrar`, { memberIds: [ids.Ana, ids.Bia], amount: 60, reason: "Atraso combinado" });
+  assert.match(charged.message, /1 aluno ficou com boleto/);
+  let a = await ana.ok("GET", `turmas/${id}`); let b = await bia.ok("GET", `turmas/${id}`);
+  assert.deepEqual([a.balance, b.balance, b.bills[0].total], [20, 50, 60]);
+
+  await prof.ok("POST", `turmas/${id}/itens`, { title: "Uma dica na prova", price: 8, level: "FACIL", perStudent: 1 });
+  const item = (await bia.ok("GET", `turmas/${id}`)).items[0];
+  await bia.refused("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 5 }, /preço mudou/);
+  await bia.ok("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 8 });
+  await bia.refused("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 8 }, /máximo/);
+  const order = (await prof.ok("GET", `turmas/${id}`)).orders[0];
+  await prof.ok("PATCH", `turmas/${id}/compras/${order.id}`, { action: "estornar" });
+  await prof.refused("PATCH", `turmas/${id}/compras/${order.id}`, { action: "entregar" }, /já foi resolvida/);
+  assert.equal((await bia.ok("GET", `turmas/${id}`)).balance, 50);
+  await prof.ok("POST", `turmas/${id}/reajustar`, { percent: 50 });
+  assert.equal((await bia.ok("GET", `turmas/${id}`)).items[0].price, 12);
+
+  await ana.ok("POST", `turmas/${id}/guardar`, { amount: 20 });
+  await prof.ok("PATCH", `turmas/${id}/taxa`, { rate: 5 });
+  await prof.ok("POST", `turmas/${id}/avancar`, {});
+  a = await ana.ok("GET", `turmas/${id}`); b = await bia.ok("GET", `turmas/${id}`);
+  assert.equal(a.savings, 21);
+  assert.equal(b.bills[0].lateDays, 23);
+  assert.ok((await bia.ok("GET", "notifications")).some((notice) => notice.title === "Boleto vencido"), "o aviso chega na pessoa, não na carteira");
+  await bia.refused("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 12 }, /boletos vencidos/);
+  await ana.refused("POST", `turmas/${id}/pagar`, { code: b.bills[0].code, expectedAmount: b.bills[0].total }, /outra|carteira/);
+  await bia.refused("POST", "banking/bills", { barcode: b.bills[0].code, transactionPin: PIN }, /carteira da turma/);
+  await prof.ok("POST", `turmas/${id}/premiar`, { memberIds: [ids.Bia], amount: 20, reason: "Recuperou" });
+  await bia.ok("POST", `turmas/${id}/pagar`, { code: b.bills[0].code, expectedAmount: b.bills[0].total });
+  await bia.ok("POST", `turmas/${id}/sair`, {});
+  assert.equal(await total(), before);
+  const personal = await ana.balance();
+  await prof.ok("DELETE", `turmas/${id}`);
+  assert.equal(await ana.balance(), personal, "a conta pessoal não muda");
+  assert.equal(await total(), before);
+  await ana.refused("GET", `turmas/${id}`, undefined, /não encontrada/, 404);
+});
+
+test("administração não remove quem cuida de crianças, nem enxerga contas de crianças", async () => {
+  const mae = await adult("Mãe Admin"); await child(mae);
+  const admin = new Person();
+  const chefe = await adult("Chefe Admin");
+  await local.sql.query(`UPDATE bank_accounts SET role='ADMIN' WHERE id=$1`, [chefe.id]);
+  admin.cookie = chefe.cookie;
+  const accounts = await admin.ok("GET", "admin/accounts");
+  assert.ok(accounts.every((account) => account.role === "CUSTOMER" || account.role === "ADMIN"));
+  await admin.refused("DELETE", `admin/accounts/${mae.id}`, undefined, /cuida de crianças/, 409);
+});

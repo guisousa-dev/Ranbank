@@ -1,22 +1,19 @@
-import { neon, type NeonQueryFunction } from "@neondatabase/serverless";
+import { neon } from "@neondatabase/serverless";
 import { compare, hash } from "bcryptjs";
 import { handleFoundationApi } from "./fundacao";
+import { RuleError, SYSTEM, WRONG_PIN, accountNumberOf, amountOf, atomically, body, digits, error, freeAccountId, isAdult, json, money, settle, sweep, transferStep, verifyTransactionPin, type Row, type Sql } from "./bank-core";
+import { ensureBankSchema } from "./bank-schema";
+import { handleBills } from "./bank-bills";
+import { handleClasses } from "./bank-classes";
+import { handleFamily } from "./bank-family";
+import { handlePix } from "./bank-pix";
 
-export type Sql = NeonQueryFunction<false, false>;
-// Neon rows are runtime data with a schema validated by the existing Flyway migrations.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type Row = Record<string, any>;
+export type { Row, Sql } from "./bank-core";
 
 const COOKIE = "RANBANK_SESSION_V2";
 const SESSION_SECONDS = 30 * 60;
-const noStore = { "cache-control": "no-store" };
-
-const json = (body: unknown, status = 200, headers?: HeadersInit) =>
-  Response.json(body, { status, headers: { ...noStore, ...headers } });
-const error = (message: string, status = 400) => json({ message }, status);
-const money = (value: unknown) => Number(value ?? 0);
-const digits = (value: unknown) => String(value ?? "").replace(/\D/g, "");
-
+/** Saldo com que uma conta de teste começa. */
+const WELCOME = 200;
 function cookieValue(request: Request) {
   const raw = request.headers.get("cookie") ?? "";
   return raw.split(";").map(part => part.trim()).find(part => part.startsWith(`${COOKIE}=`))?.slice(COOKIE.length + 1) ?? "";
@@ -35,10 +32,6 @@ async function sha256(value: string) {
 function token() {
   const bytes = crypto.getRandomValues(new Uint8Array(32));
   return [...bytes].map(byte => byte.toString(16).padStart(2, "0")).join("");
-}
-
-async function body(request: Request): Promise<Row> {
-  try { return await request.json() as Row; } catch { return {}; }
 }
 
 async function accountForSession(sql: Sql, request: Request) {
@@ -93,17 +86,22 @@ async function dashboard(sql: Sql, account: Row) {
 }
 
 async function bankingOverview(sql: Sql, account: Row) {
-  const [tx, schedules] = await Promise.all([
-    sql.query(`SELECT * FROM bank_transactions WHERE account_id=$1 ORDER BY occurred_at DESC NULLS LAST,id DESC`, [account.id]),
-    sql.query(`SELECT * FROM scheduled_operation WHERE account_id=$1 ORDER BY scheduled_date,id`, [account.id]),
+  const [tx, schedules, state, debt] = await atomically(sql, [
+    [`SELECT * FROM bank_transactions WHERE account_id=$1 ORDER BY occurred_at DESC NULLS LAST,id DESC`, [account.id]],
+    [`SELECT *,to_char(scheduled_date,'YYYY-MM-DD') AS day FROM scheduled_operation WHERE account_id=$1 AND (status='AGENDADO' OR scheduled_date > rb_today()-30) ORDER BY (status='AGENDADO') DESC,scheduled_date,id LIMIT 40`, [account.id]],
+    [`SELECT *,to_char(next_payout,'YYYY-MM-DD') AS payout FROM bank_savings_state WHERE account_id=$1`, [account.id]],
+    [`SELECT rb_overdue($1::bigint) AS total`, [account.id]],
   ]);
   const number = digits(account.account_number);
+  const savings = state[0] as Row | undefined;
   return {
     customerName: account.customer_name, cardLastFour: number.slice(-4).padStart(4, "0"),
     balance: money(account.balance), savingsBalance: money(account.savings_balance), savingsGoal: money(account.savings_goal),
+    savings: { rate: money(savings?.monthly_rate ?? 1.05), accrued: Math.floor(money(savings?.accrued) * 100) / 100, total: money(savings?.total_yield), nextPayout: savings?.payout ?? null },
+    overdue: money(debt[0]?.total),
     card: { blocked: Boolean(account.card_blocked), limit: money(account.card_limit), spent: money(account.card_spent), available: Math.max(0, money(account.card_limit) - money(account.card_spent)) },
     statement: tx.map(transaction),
-    schedules: schedules.map(row => ({ id: Number(row.id), kind: row.kind, recipient: row.recipient, amount: money(row.amount), scheduledDate: row.scheduled_date, status: row.status })),
+    schedules: schedules.map(row => ({ id: Number(row.id), kind: row.kind, recipient: row.recipient, amount: money(row.amount), scheduledDate: row.day, status: row.status, reason: row.reason ?? null })),
   };
 }
 
@@ -112,11 +110,6 @@ function formatPhone(phone: unknown) {
   if (value.length !== 10 && value.length !== 11) return null;
   const split = value.length === 11 ? 7 : 6;
   return `(${value.slice(0, 2)}) ${value.slice(2, split)}-${value.slice(split)}`;
-}
-
-function normalizePixKey(value: unknown) {
-  const raw = String(value ?? "").trim();
-  return raw.includes("@") ? raw.toLowerCase() : digits(raw) || raw.toLowerCase();
 }
 
 async function createDemoAccount(sql: Sql, request: Request) {
@@ -129,20 +122,25 @@ async function createDemoAccount(sql: Sql, request: Request) {
   }
   const conflicts = await sql.query(`SELECT 1 FROM bank_accounts WHERE document_id=$1 OR LOWER(email)=$2 OR phone_number=$3 UNION ALL SELECT 1 FROM pix_keys WHERE normalized_key IN ($1,$2,$3) LIMIT 1`, [documentId, email, phone]);
   if (conflicts.length) return error("CPF, e-mail ou telefone já está vinculado a uma conta.", 409);
-  const id = crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000;
-  const accountNumber = `${String(id).padStart(6, "0")}-${id % 10}`;
+  await ensureBankSchema(sql);
+  const id = await freeAccountId(sql);
+  const accountNumber = accountNumberOf(id);
   const [accessHash, transactionHash] = await Promise.all([hash(accessPin, 10), hash(transactionPin, 10)]);
-  await sql.query(`INSERT INTO bank_accounts(id,customer_name,account_number,account_number_normalized,email,phone_number,balance,document_id,access_pin_hash,transaction_pin_hash,savings_balance,savings_goal,card_limit,card_spent,card_blocked,role,created_at,active,version) VALUES($1,$2,$3,$4,$5,$6,200,$7,$8,$9,0,500,500,0,FALSE,'CUSTOMER',CURRENT_TIMESTAMP,TRUE,0)`, [id, customerName, accountNumber, digits(accountNumber), email, phone, documentId, accessHash, transactionHash]);
-  await sql.query(`INSERT INTO pix_keys(account_id,key_type,normalized_key,display_key,created_at) VALUES($1,'EMAIL',$2,$2,CURRENT_TIMESTAMP),($1,'CPF',$3,$4,CURRENT_TIMESTAMP),($1,'PHONE',$5,$6,CURRENT_TIMESTAMP)`, [id, email, documentId, `${documentId.slice(0,3)}.${documentId.slice(3,6)}.${documentId.slice(6,9)}-${documentId.slice(9)}`, phone, formatPhone(phone)]);
+  // Conta, chaves e depósito de boas-vindas nascem juntos, ou nada é criado.
+  await atomically(sql, [
+    [`INSERT INTO bank_accounts(id,customer_name,account_number,account_number_normalized,email,phone_number,balance,document_id,access_pin_hash,transaction_pin_hash,savings_balance,savings_goal,card_limit,card_spent,card_blocked,role,created_at,active,version) VALUES($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,500,500,0,FALSE,'CUSTOMER',CURRENT_TIMESTAMP,TRUE,0)`, [id, customerName, accountNumber, digits(accountNumber), email, phone, documentId, accessHash, transactionHash]],
+    [`INSERT INTO pix_keys(account_id,key_type,normalized_key,display_key,created_at) VALUES($1,'EMAIL',$2,$2,CURRENT_TIMESTAMP),($1,'CPF',$3,$4,CURRENT_TIMESTAMP),($1,'PHONE',$5,$6,CURRENT_TIMESTAMP)`, [id, email, documentId, `${documentId.slice(0,3)}.${documentId.slice(3,6)}.${documentId.slice(6,9)}-${documentId.slice(9)}`, phone, formatPhone(phone)]],
+    transferStep({ from: SYSTEM.treasury, to: id, amount: WELCOME, outTitle: "Boas-vindas", inTitle: "Depósito de boas-vindas", outDetail: "Conta nova", inDetail: "RanBank" }),
+  ]);
   const raw = token(); await sql.query(`INSERT INTO bank_sessions(token_hash,account_id,expires_at,created_at) VALUES($1,$2,CURRENT_TIMESTAMP + INTERVAL '30 minutes',CURRENT_TIMESTAMP)`, [await sha256(raw), id]);
-  return json({ accountId: id, customerName, accountNumber, pixKey: email, balance: 200, expiresAt: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString() }, 201, { "set-cookie": sessionCookie(raw) });
+  return json({ accountId: id, customerName, accountNumber, pixKey: email, balance: WELCOME, expiresAt: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString() }, 201, { "set-cookie": sessionCookie(raw) });
 }
 
 async function recoverPin(sql: Sql, request: Request) {
   const data = await body(request); const identification = String(data.identification ?? "").trim();
   const rows = await sql.query(`SELECT * FROM bank_accounts WHERE deleted_at IS NULL AND (document_id=$1 OR account_number_normalized=$1 OR LOWER(email)=LOWER($2)) LIMIT 1`, [digits(identification), identification]);
   const account = rows[0] as Row | undefined;
-  if (!account || String(account.email).toLowerCase() !== String(data.email ?? "").trim().toLowerCase() || !account.transaction_pin_hash || !(await compare(String(data.transactionPin ?? ""), account.transaction_pin_hash))) return error("Não foi possível validar os dados informados.", 401);
+  if (!account || !account.email || String(account.email).toLowerCase() !== String(data.email ?? "").trim().toLowerCase() || !account.transaction_pin_hash || !(await compare(String(data.transactionPin ?? ""), account.transaction_pin_hash))) return error("Não foi possível validar os dados informados.", 401);
   if (!/^\d{4}$/.test(String(data.newAccessPin ?? ""))) return error("A nova senha deve ter quatro dígitos.", 400);
   await sql.query(`UPDATE bank_accounts SET access_pin_hash=$2,version=version+1 WHERE id=$1`, [account.id, await hash(String(data.newAccessPin), 10)]);
   await sql.query(`DELETE FROM bank_sessions WHERE account_id=$1`, [account.id]);
@@ -179,17 +177,24 @@ async function login(sql: Sql, request: Request) {
   return json({ customerName: account.customer_name, accountNumber: account.account_number, expiresAt: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString() }, 200, { "set-cookie": sessionCookie(raw) });
 }
 
-async function verifyTransactionPin(data: Row, account: Row) {
-  const pin = String(data.transactionPin ?? "");
-  return /^\d{4}$/.test(pin) && account.transaction_pin_hash && await compare(pin, account.transaction_pin_hash);
-}
-
 async function authenticated(sql: Sql, request: Request, path: string) {
+  await ensureBankSchema(sql);
   const session = await accountForSession(sql, request);
   if (!session) return error("Entre no RanBank para continuar.", 401);
-  const { account, raw } = session;
+  const { raw } = session;
+  let { account } = session;
   const method = request.method.toUpperCase();
   let response: Response;
+
+  // Antes de mostrar ou mover dinheiro, a conta é posta em dia com o calendário.
+  if (path === "dashboard" || path.startsWith("banking/") || path.startsWith("familia") || path.startsWith("turmas")) {
+    await settle(sql, Number(account.id));
+    await sweep(sql);
+    account = (await sql.query(`SELECT * FROM bank_accounts WHERE id=$1`, [account.id]))[0] as Row;
+  }
+
+  const handled = await handlePix(sql, request, path, account) ?? await handleBills(sql, request, path, account) ?? await handleFamily(sql, request, path, account) ?? await handleClasses(sql, request, path, account);
+  if (handled) return withSession(handled, raw);
 
   if (method === "GET" && path === "auth/session") {
     response = json({ customerName: account.customer_name, accountNumber: account.account_number });
@@ -202,40 +207,23 @@ async function authenticated(sql: Sql, request: Request, path: string) {
     const row = rows[0] as Row;
     response = json({ blocked: row.card_blocked, limit: money(row.card_limit), spent: money(row.card_spent), available: Math.max(0, money(row.card_limit) - money(row.card_spent)) });
   } else if (method === "PUT" && path === "banking/card/limit") {
-    const data = await body(request); const limit = money(data.limit);
-    if (!(await verifyTransactionPin(data, account))) return error("Senha de 4 dígitos incorreta.", 401);
-    if (limit < money(account.card_spent) || limit > 20000) return error("O limite deve cobrir a fatura atual e não pode ultrapassar R$ 20.000,00.", 422);
+    if (!isAdult(account)) return error("Esta conta não tem cartão de crédito.", 403);
+    const data = await body(request); const limit = amountOf(data.limit);
+    if (!(await verifyTransactionPin(data, account))) return error(WRONG_PIN, 401);
+    const debt = money((await sql.query(`SELECT rb_overdue($1::bigint) AS total`, [account.id]))[0]?.total);
+    // Dívida atrasada limita o crédito: dá para diminuir o limite, mas não aumentar.
+    if (debt > 0 && limit > money(account.card_limit)) return error(`Você tem R$ ${debt.toFixed(2).replace(".", ",")} em boletos vencidos. Pague para voltar a aumentar o limite.`, 422);
+    if (!limit || limit < money(account.card_spent) || limit > 20000) return error("O limite deve cobrir a fatura atual e não pode ultrapassar R$ 20.000,00.", 422);
     const rows = await sql.query(`UPDATE bank_accounts SET card_limit=$2,version=version+1 WHERE id=$1 RETURNING card_blocked,card_limit,card_spent`, [account.id, limit]);
     const row = rows[0] as Row;
     response = json({ blocked: row.card_blocked, limit: money(row.card_limit), spent: money(row.card_spent), available: Math.max(0, money(row.card_limit) - money(row.card_spent)) });
   } else if (method === "POST" && (path === "banking/savings/deposit" || path === "banking/savings/withdraw")) {
-    const data = await body(request); const amount = money(data.amount); const deposit = path.endsWith("deposit");
-    if (!(await verifyTransactionPin(data, account))) return error("Senha de 4 dígitos incorreta.", 401);
-    if (amount <= 0) return error("Informe um valor positivo.", 422);
-    if (deposit && amount > money(account.balance)) return error("Saldo insuficiente para realizar esta operação.", 422);
-    if (!deposit && amount > money(account.savings_balance)) return error("Saldo insuficiente no cofrinho.", 422);
-    const rows = await sql.query(
-      `UPDATE bank_accounts SET balance=balance+$2,savings_balance=savings_balance+$3,version=version+1 WHERE id=$1 RETURNING *`,
-      [account.id, deposit ? -amount : amount, deposit ? amount : -amount]);
-    await sql.query(`INSERT INTO bank_transactions(account_id,title,detail,amount,type,occurred_at,status) VALUES($1,$2,'Reserva Future · agora',$3,$4,CURRENT_TIMESTAMP,'COMPLETED')`,
-      [account.id, deposit ? "Aplicação no cofrinho" : "Resgate do cofrinho", deposit ? -amount : amount, deposit ? "debit" : "credit"]);
+    const data = await body(request); const amount = amountOf(data.amount); const deposit = path.endsWith("deposit");
+    if (!(await verifyTransactionPin(data, account))) return error(WRONG_PIN, 401);
+    if (!amount) return error("Informe um valor positivo.", 422);
+    await atomically(sql, [[`SELECT rb_savings_move($1::bigint,$2::numeric,$3::text,'Cofrinho')`, [Number(account.id), deposit ? amount : -amount, deposit ? "Aplicação no cofrinho" : "Resgate do cofrinho"]]]);
+    const rows = await sql.query(`SELECT * FROM bank_accounts WHERE id=$1`, [account.id]);
     response = json(await bankingOverview(sql, rows[0] as Row));
-  } else if (method === "POST" && path === "banking/bills") {
-    const data = await body(request); const amount = money(data.amount); const barcode = digits(data.barcode); const payee = String(data.payee ?? "").trim();
-    if (barcode.length < 44 || barcode.length > 48) return error("O código de barras deve ter entre 44 e 48 dígitos.", 422);
-    if (!(await verifyTransactionPin(data, account))) return error("Senha de 4 dígitos incorreta.", 401);
-    if (amount <= 0 || amount > money(account.balance)) return error(amount <= 0 ? "Informe um valor positivo." : "Saldo insuficiente para realizar esta operação.", 422);
-    await sql.query(`UPDATE bank_accounts SET balance=balance-$2,version=version+1 WHERE id=$1`, [account.id, amount]);
-    const rows = await sql.query(`INSERT INTO bank_transactions(account_id,title,detail,amount,type,occurred_at,status) VALUES($1,'Boleto pago',$2,$3,'debit',CURRENT_TIMESTAMP,'COMPLETED') RETURNING *`, [account.id, `${payee} · cód. ${barcode.slice(-6)}`, -amount]);
-    const row = rows[0] as Row; response = json({ transactionId: Number(row.id), operation: "Boleto", recipient: payee, amount, detail: row.detail, timestamp: new Date().toISOString(), authentication: "Senha de 4 dígitos + sessão protegida" }, 201);
-  } else if (method === "POST" && path === "banking/schedules") {
-    const data = await body(request); const amount = money(data.amount); const date = String(data.scheduledDate ?? ""); const key = String(data.pixKey ?? "").trim();
-    if (!(await verifyTransactionPin(data, account))) return error("Senha de 4 dígitos incorreta.", 401);
-    if (amount <= 0 || amount > money(account.balance)) return error(amount <= 0 ? "Informe um valor positivo." : "O valor agendado ultrapassa o saldo atual.", 422);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date < new Date().toISOString().slice(0, 10)) return error("Escolha hoje ou uma data futura.", 422);
-    const masked = key.includes("@") ? key : `Chave Pix ****${normalizePixKey(key).slice(-4)}`;
-    const rows = await sql.query(`INSERT INTO scheduled_operation(account_id,kind,recipient,amount,scheduled_date,status) VALUES($1,'PIX',$2,$3,$4,'AGENDADO') RETURNING *`, [account.id, masked, amount, date]);
-    const row = rows[0] as Row; response = json({ id: Number(row.id), kind: row.kind, recipient: row.recipient, amount: money(row.amount), scheduledDate: row.scheduled_date, status: row.status }, 201);
   } else if (method === "GET" && path === "analytics/summary") {
     const rows = await sql.query(`SELECT amount FROM bank_transactions WHERE account_id=$1 ORDER BY id`, [account.id]);
     const series = rows.map(row => money(row.amount)); const credits = series.filter(v => v > 0); const debits = series.filter(v => v < 0).map(Math.abs);
@@ -256,36 +244,42 @@ async function authenticated(sql: Sql, request: Request, path: string) {
     await sql.query(`UPDATE notifications SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE account_id=$1`, [account.id]);
     response = json({ message: "Notificações marcadas como lidas." });
   } else if (method === "GET" && path === "notifications/stream") {
-    response = new Response(null, { status: 204, headers: noStore });
+    response = new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
   } else if (method === "PATCH" && /^notifications\/\d+\/read$/.test(path)) {
     const id = Number(path.split("/")[1]); const rows = await sql.query(`UPDATE notifications SET read_at=COALESCE(read_at,CURRENT_TIMESTAMP) WHERE id=$1 AND account_id=$2 RETURNING *`, [id, account.id]);
     if (!rows[0]) return error("Notificação não encontrada.", 404);
     const row = rows[0] as Row; response = json({ id: Number(row.id), type: row.notification_type, title: row.title, message: row.message, referenceId: row.reference_id, createdAt: row.created_at, read: true });
   } else if (method === "GET" && path === "admin/accounts") {
     if (account.role !== "ADMIN") return error("Acesso restrito à administração.", 403);
-    const rows = await sql.query(`SELECT * FROM bank_accounts ORDER BY created_at`);
+    const rows = await sql.query(`SELECT * FROM bank_accounts WHERE role IN ('CUSTOMER','ADMIN') ORDER BY created_at`);
     response = json(rows.map(accountView));
   } else if (method === "PATCH" && /^admin\/accounts\/\d+\/status$/.test(path)) {
     if (account.role !== "ADMIN") return error("Acesso restrito à administração.", 403);
     const id = Number(path.split("/")[2]); if (id === 1) return error("A conta principal da apresentação é protegida.", 403);
-    const data = await body(request); const rows = await sql.query(`UPDATE bank_accounts SET active=$2,version=version+1 WHERE id=$1 AND deleted_at IS NULL RETURNING *`, [id, Boolean(data.active)]);
+    const data = await body(request); const rows = await sql.query(`UPDATE bank_accounts SET active=$2,version=version+1 WHERE id=$1 AND deleted_at IS NULL AND role IN ('CUSTOMER','ADMIN') RETURNING *`, [id, Boolean(data.active)]);
     if (!rows[0]) return error("Conta não encontrada.", 403); if (!data.active) await sql.query(`DELETE FROM bank_sessions WHERE account_id=$1`, [id]);
     response = json(accountView(rows[0] as Row));
   } else if (method === "DELETE" && /^admin\/accounts\/\d+$/.test(path)) {
     if (account.role !== "ADMIN") return error("Acesso restrito à administração.", 403);
     const id = Number(path.split("/")[2]); if (id === 1) return error("A conta principal da apresentação é protegida.", 403);
+    const target = await sql.query(`SELECT (SELECT COUNT(*) FROM bank_family WHERE guardian_id=$1)+(SELECT COUNT(*) FROM bank_classes WHERE teacher_id=$1 AND archived_at IS NULL) AS ties FROM bank_accounts WHERE id=$1 AND role IN ('CUSTOMER','ADMIN')`, [id]);
+    if (!target[0]) return error("Conta não encontrada.", 403);
+    if (Number(target[0].ties) > 0) return error("Esta conta cuida de crianças ou de turmas. Encerre esses vínculos antes.", 409);
     await sql.query(`DELETE FROM bank_sessions WHERE account_id=$1`, [id]); await sql.query(`DELETE FROM pix_keys WHERE account_id=$1`, [id]);
     const rows = await sql.query(`UPDATE bank_accounts SET active=FALSE,deleted_at=CURRENT_TIMESTAMP,customer_name='Conta removida',document_id='deleted-'||id,email='deleted-'||id||'@ranbank.invalid',phone_number=NULL,access_pin_hash=NULL,transaction_pin_hash=NULL,card_blocked=TRUE,version=version+1 WHERE id=$1 RETURNING id`, [id]);
     if (!rows[0]) return error("Conta não encontrada.", 403); response = json({ message: "Conta removida e dados pessoais anonimizados. O histórico financeiro foi preservado." });
   } else if (method === "GET" && path === "admin/insights/summary") {
     if (account.role !== "ADMIN") return error("Acesso restrito à administração.", 403);
-    const rows = await sql.query(`SELECT (SELECT COUNT(*) FROM bank_accounts) total_accounts,(SELECT COUNT(*) FROM bank_accounts WHERE active) active_accounts,(SELECT COALESCE(SUM(balance),0) FROM bank_accounts) total_deposits,(SELECT COUNT(*) FROM bank_transactions) total_transactions,(SELECT COALESCE(SUM(ABS(amount)),0) FROM bank_transactions) transaction_volume,(SELECT COUNT(*) FROM pix_transfers) pix_transfers,(SELECT COUNT(*) FROM notifications WHERE read_at IS NULL) unread_notifications,(SELECT COUNT(*) FROM flow_executions) flow_executions`);
+    const rows = await sql.query(`SELECT (SELECT COUNT(*) FROM bank_accounts WHERE role IN ('CUSTOMER','ADMIN')) total_accounts,(SELECT COUNT(*) FROM bank_accounts WHERE active AND role IN ('CUSTOMER','ADMIN')) active_accounts,(SELECT COALESCE(SUM(balance),0) FROM bank_accounts WHERE role IN ('CUSTOMER','ADMIN')) total_deposits,(SELECT COUNT(*) FROM bank_transactions) total_transactions,(SELECT COALESCE(SUM(ABS(amount)),0) FROM bank_transactions) transaction_volume,(SELECT COUNT(*) FROM pix_transfers) pix_transfers,(SELECT COUNT(*) FROM notifications WHERE read_at IS NULL) unread_notifications,(SELECT COUNT(*) FROM flow_executions) flow_executions`);
     const row = rows[0] as Row; response = json({ generatedAt: new Date().toISOString(), totalAccounts: Number(row.total_accounts), activeAccounts: Number(row.active_accounts), totalDeposits: money(row.total_deposits), totalTransactions: Number(row.total_transactions), transactionVolume: money(row.transaction_volume), pixTransfers: Number(row.pix_transfers), unreadNotifications: Number(row.unread_notifications), flowExecutions: Number(row.flow_executions) });
   } else if (method === "GET" && path === "pix/keys") {
     const rows = await sql.query(`SELECT * FROM pix_keys WHERE account_id=$1 ORDER BY id`, [account.id]);
     response = json(rows.map(row => ({ id: Number(row.id), type: row.key_type, value: row.display_key, createdAt: row.created_at })));
   } else if (method === "POST" && path === "pix/keys") {
-    const data = await body(request); const type = String(data.type ?? "").trim().toUpperCase(); let normalized = ""; let display = "";
+    const data = await body(request); const type = String(data.type ?? "").trim().toUpperCase();
+    // A conta da criança não guarda documento, e-mail nem telefone.
+    if (!isAdult(account) && type !== "RANDOM") return error("Esta conta usa só chave aleatória.", 422);
+    let normalized = ""; let display = "";
     if (type === "EMAIL") { normalized = String(data.value ?? "").trim().toLowerCase(); display = normalized; if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalized)) return error("Informe um e-mail válido.", 422); }
     else if (type === "CPF") { normalized = digits(data.value); display = normalized; if (normalized !== account.document_id) return error("A chave CPF deve pertencer ao titular da conta.", 422); }
     else if (type === "PHONE") { normalized = digits(data.value); display = formatPhone(normalized) ?? normalized; if (account.phone_number && normalized !== account.phone_number) return error("A chave telefone deve usar o número cadastrado no perfil.", 422); }
@@ -299,34 +293,6 @@ async function authenticated(sql: Sql, request: Request, path: string) {
     if (Number(count[0].count) <= 1) return error("Mantenha pelo menos uma chave Pix ativa.", 422);
     const rows = await sql.query(`DELETE FROM pix_keys WHERE id=$1 AND account_id=$2 RETURNING id`, [id, account.id]); if (!rows[0]) return error("Chave Pix não encontrada.", 422);
     response = json({ message: "Chave Pix removida." });
-  } else if (method === "GET" && path === "pix/recipients/resolve") {
-    const key = new URL(request.url).searchParams.get("key")?.trim() ?? "";
-    const normalized = key.includes("@") ? key.toLowerCase() : digits(key) || key.toLowerCase();
-    const rows = await sql.query(`SELECT a.id,a.customer_name,a.account_number,k.display_key,k.key_type FROM pix_keys k JOIN bank_accounts a ON a.id=k.account_id WHERE k.normalized_key=$1 AND a.active=TRUE`, [normalized]);
-    const row = rows[0] as Row | undefined;
-    if (!row || Number(row.id) === Number(account.id)) return error(row ? "Não é possível enviar Pix para a própria conta." : "Chave Pix não encontrada.", 422);
-    response = json({ accountId: Number(row.id), name: row.customer_name, accountNumber: row.account_number, keyType: row.key_type, maskedKey: row.display_key });
-  } else if (method === "POST" && (path === "pix/transfers" || path === "transactions")) {
-    const data = await body(request); const amount = money(data.amount); const normalized = normalizePixKey(data.pixKey); const idempotency = (request.headers.get("idempotency-key") || crypto.randomUUID()).slice(0, 64);
-    if (!(await verifyTransactionPin(data, account))) return error("Senha de 4 dígitos incorreta.", 401);
-    if (amount <= 0 || amount > money(account.balance)) return error(amount <= 0 ? "Informe um valor positivo." : "Saldo insuficiente para realizar este Pix.", 422);
-    const existing = await sql.query(`SELECT p.*,a.customer_name,a.account_number,t.id transaction_id FROM pix_transfers p JOIN bank_accounts a ON a.id=p.recipient_account_id LEFT JOIN bank_transactions t ON t.account_id=p.sender_account_id AND t.transfer_id=p.id WHERE p.sender_account_id=$1 AND p.idempotency_key=$2 LIMIT 1`, [account.id, idempotency]);
-    let receipt: Row;
-    if (existing[0]) receipt = existing[0] as Row;
-    else {
-      const recipients = await sql.query(`SELECT a.* FROM pix_keys k JOIN bank_accounts a ON a.id=k.account_id WHERE k.normalized_key=$1 AND a.active=TRUE`, [normalized]); const recipient = recipients[0] as Row | undefined;
-      if (!recipient || Number(recipient.id) === Number(account.id)) return error(recipient ? "Não é possível enviar Pix para a própria conta." : "Chave Pix não encontrada.", 422);
-      const transferId = crypto.randomUUID();
-      await sql.query(`UPDATE bank_accounts SET balance=balance-$2,version=version+1 WHERE id=$1`, [account.id, amount]);
-      await sql.query(`UPDATE bank_accounts SET balance=balance+$2,version=version+1 WHERE id=$1`, [recipient.id, amount]);
-      await sql.query(`INSERT INTO pix_transfers(id,sender_account_id,recipient_account_id,pix_key,amount,idempotency_key,status,created_at) VALUES($1,$2,$3,$4,$5,$6,'COMPLETED',CURRENT_TIMESTAMP)`, [transferId, account.id, recipient.id, normalized, amount, idempotency]);
-      const tx = await sql.query(`INSERT INTO bank_transactions(account_id,title,detail,amount,type,transfer_id,counterparty_account_id,occurred_at,status,idempotency_key) VALUES($1,'Pix enviado',$2,$3,'debit',$4,$5,CURRENT_TIMESTAMP,'COMPLETED',$6) RETURNING id`, [account.id, `${recipient.customer_name} · agora`, -amount, transferId, recipient.id, idempotency]);
-      await sql.query(`INSERT INTO bank_transactions(account_id,title,detail,amount,type,transfer_id,counterparty_account_id,occurred_at,status) VALUES($1,'Pix recebido',$2,$3,'credit',$4,$5,CURRENT_TIMESTAMP,'COMPLETED')`, [recipient.id, `${account.customer_name} · agora`, amount, transferId, account.id]);
-      await sql.query(`INSERT INTO notifications(account_id,notification_type,title,message,reference_id,created_at) VALUES($1,'PIX_SENT','Pix enviado',$2,$3,CURRENT_TIMESTAMP),($4,'PIX_RECEIVED','Pix recebido',$5,$3,CURRENT_TIMESTAMP)`, [account.id, `Seu Pix de R$ ${amount.toFixed(2)} para ${recipient.customer_name} foi concluído.`, transferId, recipient.id, `Você recebeu R$ ${amount.toFixed(2)} de ${account.customer_name}.`]);
-      receipt = { id: transferId, transaction_id: tx[0].id, status: "COMPLETED", amount, created_at: new Date().toISOString(), customer_name: recipient.customer_name, account_number: recipient.account_number, pix_key: normalized, idempotency_key: idempotency };
-    }
-    const pixReceipt = { transferId: receipt.id, transactionId: Number(receipt.transaction_id), status: receipt.status, amount: money(receipt.amount), timestamp: receipt.created_at, recipientName: receipt.customer_name, recipientAccount: receipt.account_number, maskedPixKey: `••••${String(receipt.pix_key).slice(-4)}`, idempotencyKey: receipt.idempotency_key };
-    response = path === "transactions" ? json({ id: pixReceipt.transactionId, title: "Pix enviado", detail: `${pixReceipt.recipientName} · agora`, amount: -pixReceipt.amount, type: "debit" }, 201) : json(pixReceipt, 201);
   } else if (method === "POST" && path === "automation/run") {
     const steps = [
       { order: 1, title: "Receber alerta", description: "Evento recebido e validado.", responsibility: "AUTOMATIC", duration: "35 ms" },
@@ -346,6 +312,8 @@ async function authenticated(sql: Sql, request: Request, path: string) {
     for (const table of ["scheduled_operation", "bank_transactions", "connected_devices", "notifications", "flow_executions", "audit_events"]) {
       await sql.query(`DELETE FROM ${table} WHERE account_id=1`);
     }
+    await sql.query(`UPDATE bank_bills SET status='CANCELADO' WHERE (payer_id=1 OR issuer_id=1) AND status='ABERTO'`);
+    await sql.query(`DELETE FROM bank_savings_state WHERE account_id=1`);
     await sql.query(`UPDATE bank_accounts SET balance=8540.75,savings_balance=0,savings_goal=5000,card_limit=6000,card_spent=1248.90,card_blocked=FALSE,version=version+1 WHERE id=1`);
     await sql.query(`INSERT INTO bank_transactions(account_id,title,detail,amount,type,occurred_at,status) VALUES (1,'Pix recebido','Maria Silva',250,'credit',CURRENT_TIMESTAMP-INTERVAL '18 minutes','COMPLETED'),(1,'Transferência enviada','João Pereira',-120,'debit',CURRENT_TIMESTAMP-INTERVAL '127 minutes','COMPLETED'),(1,'Pagamento','Supermercado Bom Preço',-89.90,'debit',CURRENT_TIMESTAMP-INTERVAL '27 hours','COMPLETED'),(1,'Compra no cartão','Livraria Cultura',-45.60,'debit',CURRENT_TIMESTAMP-INTERVAL '30 hours 12 minutes','COMPLETED')`);
     await sql.query(`INSERT INTO connected_devices(account_id,name,type,location,last_access,trusted,blocked) VALUES(1,'iPhone de Ana','Celular','Brasília - DF','Agora',TRUE,FALSE),(1,'Notebook pessoal','Computador','Brasília - DF','Hoje, 20:14',TRUE,FALSE),(1,'Galaxy S24','Celular','Taguatinga, DF','Hoje, 03:18',FALSE,FALSE),(1,'Caixa eletrônico 0842','Terminal IoT','Asa Sul, Brasília - DF','Ontem, 17:42',TRUE,FALSE)`);
@@ -418,7 +386,11 @@ async function publicSimulation(path: string, request: Request): Promise<Respons
 export async function handleCloudflareApi(request: Request, pathSegments: string[]) {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) return null;
-  const sql = neon(databaseUrl);
+  return handleBankApi(neon(databaseUrl), request, pathSegments);
+}
+
+/** Recebe o banco de dados pronto: o site usa o Neon, e os testes usam um Postgres na memória. */
+export async function handleBankApi(sql: Sql, request: Request, pathSegments: string[]) {
   const path = pathSegments.join("/");
   try {
     if (request.method === "GET" && path === "health") {
@@ -435,6 +407,7 @@ export async function handleCloudflareApi(request: Request, pathSegments: string
     const simulation = await publicSimulation(path, request); if (simulation) return simulation;
     return await authenticated(sql, request, path);
   } catch (cause) {
+    if (cause instanceof RuleError) return error(cause.message, 422);
     console.error("[RanBank Cloudflare API]", cause instanceof Error ? cause.message : String(cause));
     return error("A API encontrou um erro temporário. Tente novamente.", 500);
   }
