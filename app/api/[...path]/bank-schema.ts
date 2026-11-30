@@ -424,6 +424,8 @@ const FUNCTIONS = [
     UPDATE bank_bills SET due_date=due_date-p_days WHERE payer_id=p_account AND status='ABERTO';
     UPDATE scheduled_operation SET scheduled_date=scheduled_date-p_days WHERE account_id=p_account AND status='AGENDADO';
     UPDATE bank_family SET allowance_next=allowance_next-p_days WHERE child_id=p_account AND allowance_next IS NOT NULL;
+    -- O que já aconteceu também fica no passado, senão o limite da semana não recomeça.
+    UPDATE bank_transactions SET occurred_at=occurred_at - p_days * INTERVAL '1 day' WHERE account_id=p_account;
     PERFORM rb_settle(p_account);
   END $fn$`,
 ];

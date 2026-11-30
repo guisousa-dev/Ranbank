@@ -17,17 +17,17 @@ register(`data:text/javascript,${encodeURIComponent(`export async function resol
 
 const migrations = new URL("../backend/src/main/resources/db/migration/", import.meta.url);
 
-/** Imita o que o servidor usa do driver do Neon: sql.query e sql.transaction. */
+/** Imita o que o servidor usa do driver do Neon: sql`…` sem parâmetros, sql.query e sql.transaction. */
 function driver(db) {
   const query = (text, params = []) => ({ text, params, then: (ok, fail) => db.query(text, params).then((result) => result.rows).then(ok, fail) });
-  return {
+  return Object.assign((strings) => query(strings.join("")), {
     query,
     transaction: (list) => db.transaction(async (tx) => {
       const results = [];
       for (const item of list) results.push((await tx.query(item.text, item.params)).rows);
       return results;
     }),
-  };
+  });
 }
 
 /** Banco de dados novo, com as mesmas migrações do site. */

@@ -39,7 +39,11 @@ const DAYS_IN_MONTH = 30;
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((byte) => CODE_CHARS[byte % CODE_CHARS.length]).join("");
-const firstName = (account: Row) => String(account.customer_name).split(" ")[0].slice(0, 40);
+/** "Davi Alves Lima" aparece na turma como "Davi L.". */
+const shortName = (account: Row) => {
+  const parts = String(account.customer_name).trim().split(/\s+/);
+  return (parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0]).slice(0, 40);
+};
 const transactionView = (row: Row) => ({ id: Number(row.id), title: row.title, detail: row.detail, amount: money(row.amount), type: row.type, occurredAt: row.occurred_at });
 const itemView = (row: Row) => ({ id: Number(row.id), title: row.title, level: row.level, price: money(row.price), perStudent: row.per_student === null ? null : Number(row.per_student), active: Boolean(row.active), bought: Number(row.bought ?? 0) });
 const orderView = (row: Row) => ({ id: Number(row.id), title: row.title, price: money(row.price), status: row.status, student: row.nickname ?? null, createdAt: row.created_at });
@@ -146,7 +150,11 @@ async function joinClass(sql: Sql, account: Row, data: Row) {
   if (Number(room.teacher_id) === me) return error("Você é quem ensina nesta turma.", 422);
   const child = account.role === "CHILD";
   const family = child ? (await sql.query(`SELECT guardian_id,nickname FROM bank_family WHERE child_id=$1`, [me]))[0] as Row : null;
-  const nickname = family ? family.nickname : firstName(account);
+  // Dois nomes iguais na mesma turma ganham um número, para o professor não confundir.
+  const base = family ? String(family.nickname) : shortName(account);
+  const taken = new Set((await sql.query(`SELECT lower(nickname) AS name FROM bank_class_members WHERE class_id=$1 AND member_id<>$2 AND status<>'SAIU'`, [Number(room.id), me])).map((row) => String(row.name)));
+  let nickname = base;
+  for (let number = 2; taken.has(nickname.toLowerCase()); number++) nickname = `${base.slice(0, 36)} ${number}`;
   const saved = await sql.query(
     `INSERT INTO bank_class_members(class_id,member_id,nickname,status) VALUES($1,$2,$3,'AGUARDANDO')
      ON CONFLICT (class_id,member_id) DO UPDATE SET status='AGUARDANDO',nickname=EXCLUDED.nickname,wallet_id=NULL WHERE bank_class_members.status='SAIU' RETURNING id`, [Number(room.id), me, nickname]);
