@@ -7,6 +7,8 @@
  *   POST  banking/bills                 paga (barcode, expectedAmount, transactionPin)
  *   POST  banking/bills/issue           emite (description, amount, dueDate, pixKey opcional)
  *   POST  banking/bills/example         cria uma conta de exemplo para a própria pessoa pagar
+ *   PATCH banking/bills/{id}/accept     aceita um boleto recebido: só então ele pode virar dívida
+ *   PATCH banking/bills/{id}/refuse     recusa um boleto recebido
  *   PATCH banking/bills/{id}/cancel     cancela um boleto que a própria conta emitiu
  *
  * O código começa com 000, que não é de nenhum banco: não dá para pagar fora daqui.
@@ -17,6 +19,8 @@ import { pixRecipient } from "./bank-pix";
 import { askGuardian } from "./bank-family";
 
 const CODE_LENGTH = 47;
+// Quantos boletos sem resposta uma pessoa pode deixar na conta de outra.
+const MAX_UNANSWERED = 3;
 
 export function newBillCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH - 3));
@@ -24,9 +28,9 @@ export function newBillCode() {
 }
 
 /** Consulta usada em todas as listas de boleto. O valor já vem com multa e juros de hoje. */
-const BILL = `SELECT b.id,b.code,b.description,b.amount,b.status,b.paid_amount,b.payer_id,b.issuer_id,b.class_id,b.fine_pct,b.interest_pct,
-  to_char(b.due_date,'YYYY-MM-DD') AS due, GREATEST(0, rb_today()-b.due_date) AS late_days,
-  rb_bill_total(b.amount,b.fine_pct,b.interest_pct,b.due_date,rb_today()) AS total,
+const BILL = `SELECT b.id,b.code,b.description,b.amount,b.status,b.paid_amount,b.payer_id,b.issuer_id,b.class_id,b.fine_pct,b.interest_pct,b.accepted,
+  to_char(b.due_date,'YYYY-MM-DD') AS due, CASE WHEN b.accepted THEN GREATEST(0, rb_today()-b.due_date) ELSE 0 END AS late_days,
+  CASE WHEN b.accepted THEN rb_bill_total(b.amount,b.fine_pct,b.interest_pct,b.due_date,rb_today()) ELSE b.amount END AS total,
   i.customer_name AS issuer_name, p.customer_name AS payer_name
   FROM bank_bills b JOIN bank_accounts i ON i.id=b.issuer_id LEFT JOIN bank_accounts p ON p.id=b.payer_id`;
 
@@ -35,7 +39,7 @@ export function billView(row: Row) {
   return {
     id: Number(row.id), code: row.code, description: row.description, issuer: row.issuer_name, payer: row.payer_name ?? null,
     amount: money(row.amount), total: open ? money(row.total) : money(row.paid_amount ?? row.amount),
-    dueDate: row.due, lateDays: open ? Number(row.late_days) : 0, status: row.status,
+    dueDate: row.due, lateDays: open ? Number(row.late_days) : 0, status: row.status, accepted: Boolean(row.accepted),
     finePct: money(row.fine_pct), interestPct: money(row.interest_pct),
   };
 }
@@ -50,11 +54,11 @@ export async function billByCode(sql: Sql, code: string) {
   return rows[0] as Row | undefined;
 }
 
-export type NewBill = { issuer: number; payer: number | null; classId?: number; description: string; amount: number; dueDate: string };
+export type NewBill = { issuer: number; payer: number | null; classId?: number; description: string; amount: number; dueDate: string; accepted?: boolean };
 
 export const billStep = (bill: NewBill): Step => [
-  `INSERT INTO bank_bills(code,issuer_id,payer_id,class_id,description,amount,due_date) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::date) RETURNING id`,
-  [newBillCode(), bill.issuer, bill.payer, bill.classId ?? null, bill.description, bill.amount, bill.dueDate],
+  `INSERT INTO bank_bills(code,issuer_id,payer_id,class_id,description,amount,due_date,accepted) VALUES($1,$2,$3,$4,$5,$6::numeric,$7::date,$8::boolean) RETURNING id`,
+  [newBillCode(), bill.issuer, bill.payer, bill.classId ?? null, bill.description, bill.amount, bill.dueDate, bill.accepted ?? true],
 ];
 
 /** Confere os campos de um boleto novo. Devolve a mensagem de erro, ou os dados prontos. */
@@ -113,10 +117,16 @@ export async function handleBills(sql: Sql, request: Request, path: string, acco
     const payer = key ? await pixRecipient(sql, key) : null;
     if (key && !payer) return error("Não achamos uma conta com essa chave Pix.", 422);
     if (payer && Number(payer.id) === me) return error("Escolha outra conta para pagar.", 422);
-    const steps = [billStep({ ...bill, issuer: me, payer: payer ? Number(payer.id) : null })];
-    if (payer) steps.push(noticeStep(Number(payer.id), "BILL", "Novo boleto", `${account.customer_name} enviou "${bill.description}" de ${reais(bill.amount)}.`));
+    if (payer?.role === "CHILD") return error("Só quem cuida da conta pode mandar boleto para uma criança, pela área Família.", 422);
+    const steps: Step[] = [];
+    if (payer) steps.push(
+      [`SELECT 1 FROM bank_accounts WHERE id=$1 FOR UPDATE`, [me]],
+      [`SELECT rb_require((SELECT COUNT(*) FROM bank_bills WHERE issuer_id=$1 AND payer_id=$2 AND status='ABERTO' AND NOT accepted) < $3::int, 'Essa pessoa ainda não respondeu aos boletos que você mandou.')`, [me, Number(payer.id), MAX_UNANSWERED]],
+      noticeStep(Number(payer.id), "BILL", "Boleto para você aceitar", `${account.customer_name} enviou "${bill.description}" de ${reais(bill.amount)}. Aceite só se reconhece a cobrança.`),
+    );
+    steps.push(billStep({ ...bill, issuer: me, payer: payer ? Number(payer.id) : null, accepted: !payer }));
     const results = await atomically(sql, steps);
-    const rows = await sql.query(`${BILL} WHERE b.id=$1`, [Number(results[0][0].id)]);
+    const rows = await sql.query(`${BILL} WHERE b.id=$1`, [Number(results[results.length - 1][0].id)]);
     return json(billView(rows[0] as Row), 201);
   }
 
@@ -129,6 +139,22 @@ export async function handleBills(sql: Sql, request: Request, path: string, acco
     const due = new Date(Date.now() + 5 * 86_400_000).toISOString().slice(0, 10);
     await atomically(sql, [billStep({ issuer: SYSTEM.companies, payer: me, description, amount, dueDate: due })]);
     return json({ message: "Conta de exemplo criada." }, 201);
+  }
+
+  const answer = /^banking\/bills\/(\d{1,15})\/(accept|refuse)$/.exec(path);
+  if (method === "PATCH" && answer) {
+    const id = Number(answer[1]); const accept = answer[2] === "accept";
+    const rows = await sql.query(`${BILL} WHERE b.id=$1 AND b.payer_id=$2 AND b.class_id IS NULL`, [id, me]);
+    const bill = rows[0] as Row | undefined;
+    if (!bill) return error("Boleto não encontrado.", 404);
+    if (accept && String(bill.due) < today()) return error("O vencimento já passou. Você pode pagar o valor original ou recusar.", 422);
+    await atomically(sql, [
+      accept
+        ? gate(`UPDATE bank_bills SET accepted=TRUE WHERE id=$1 AND payer_id=$2 AND status='ABERTO' AND NOT accepted AND due_date >= rb_today() RETURNING id`, [id, me], "Este boleto já foi respondido.")
+        : gate(`UPDATE bank_bills SET status='RECUSADO' WHERE id=$1 AND payer_id=$2 AND status='ABERTO' AND NOT accepted RETURNING id`, [id, me], "Este boleto já foi respondido."),
+      noticeStep(Number(bill.issuer_id), "BILL", accept ? "Boleto aceito" : "Boleto recusado", `${account.customer_name} ${accept ? "aceitou" : "recusou"} "${bill.description}".`),
+    ]);
+    return json({ message: accept ? "Boleto aceito. Pague até o vencimento." : "Boleto recusado." });
   }
 
   const cancel = /^banking\/bills\/(\d{1,15})\/cancel$/.exec(path);

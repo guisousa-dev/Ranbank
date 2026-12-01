@@ -22,7 +22,7 @@ export default function BillsPanel({ onPaid }: { onPaid: (receipt: Receipt | nul
     event.preventDefault(); setLookupError("");
     try {
       const bill = await callBank<BillView>(`/banking/bills/code/${code}`);
-      if (bill.status !== "ABERTO") throw new Error(bill.status === "PAGO" ? "Este boleto já foi pago." : "Este boleto foi cancelado.");
+      if (bill.status !== "ABERTO") throw new Error(bill.status === "PAGO" ? "Este boleto já foi pago." : bill.status === "RECUSADO" ? "Este boleto foi recusado." : "Este boleto foi cancelado.");
       setPin(""); setPaying(bill);
     } catch (cause) { setLookupError(cause instanceof Error ? cause.message : "Não foi possível consultar."); }
   };
@@ -35,9 +35,12 @@ export default function BillsPanel({ onPaid }: { onPaid: (receipt: Receipt | nul
     else onPaid(result as Receipt, "Boleto pago. O valor caiu na conta de quem emitiu.");
   };
   const act = async (path: string, method: string, message: string) => {
-    try { await callBank(path, method, {}); setNotice(message); await load(); }
+    try { setNotice((await callBank(path, method, {})).message ?? message); await load(); }
     catch (cause) { setNotice(cause instanceof Error ? cause.message : "Não foi possível concluir agora."); }
   };
+
+  const asked = data?.toPay.filter((bill) => bill.status === "ABERTO" && !bill.accepted) ?? [];
+  const mine = data?.toPay.filter((bill) => bill.status !== "ABERTO" || bill.accepted) ?? [];
 
   return <div className="fam bills">
     {error && <p className="bk-error" role="alert">{error}</p>}
@@ -45,10 +48,17 @@ export default function BillsPanel({ onPaid }: { onPaid: (receipt: Receipt | nul
     {!data && !error && <BkLoading text="Buscando boletos…" />}
     {data && <>
       {data.overdue > 0 && <p className="bk-error">Você tem {brl(data.overdue)} em boletos vencidos. Enquanto não pagar, o limite do cartão não aumenta.</p>}
+      {asked.length > 0 && <section className="bk-panel">
+        <h2 className="bk-panel-title">Você reconhece esta cobrança?</h2>
+        <p className="bk-muted">Enquanto você não aceitar, não é dívida: não tem multa nem mexe no seu limite.</p>
+        <ul className="bk-rows">{asked.map((bill) => <li key={bill.id}><div><strong>{bill.description}</strong><small>{bill.issuer} · {brl(bill.total)} · vence {shortDate(bill.dueDate)}</small></div>
+          <span className="bk-row-actions"><button className="bk-mini-btn" onClick={() => act(`/banking/bills/${bill.id}/refuse`, "PATCH", "Boleto recusado.")}>Recusar</button>
+            {bill.dueDate < dayFromNow(0) ? <button className="bk-mini-btn is-strong" onClick={() => { setPin(""); setPaying(bill); }}>Pagar</button> : <button className="bk-mini-btn is-strong" onClick={() => act(`/banking/bills/${bill.id}/accept`, "PATCH", "Boleto aceito.")}>Aceitar</button>}</span></li>)}</ul>
+      </section>}
       <div className="fam-grid">
         <section className="bk-panel">
           <div className="fam-title"><h2 className="bk-panel-title">Para pagar</h2>{data.canIssue && <button className="bk-mini-btn" onClick={() => act("/banking/bills/example", "POST", "Conta de exemplo criada.")}>Criar conta de exemplo</button>}</div>
-          {data.toPay.length ? <ul className="bk-rows">{data.toPay.map((bill) => <li key={bill.id}><div><strong>{bill.description}</strong><small>{bill.issuer} · {brl(bill.total)}{lateNote(bill) ? ` · ${lateNote(bill)}` : ""}</small><span><BillStatus bill={bill} /></span></div>{bill.status === "ABERTO" && <button className="bk-mini-btn is-strong" onClick={() => { setPin(""); setPaying(bill); }}>Pagar</button>}</li>)}</ul> : <p className="bk-muted">Nenhum boleto no seu nome.</p>}
+          {mine.length ? <ul className="bk-rows">{mine.map((bill) => <li key={bill.id}><div><strong>{bill.description}</strong><small>{bill.issuer} · {brl(bill.total)}{lateNote(bill) ? ` · ${lateNote(bill)}` : ""}</small><span><BillStatus bill={bill} /></span></div>{bill.status === "ABERTO" && <button className="bk-mini-btn is-strong" onClick={() => { setPin(""); setPaying(bill); }}>Pagar</button>}</li>)}</ul> : <p className="bk-muted">Nenhum boleto no seu nome.</p>}
           <form className="bk-form fam-lookup" onSubmit={lookup}>
             <label>Pagar pelo código<input value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 47))} inputMode="numeric" placeholder="47 números, começa com 000" required /><small>Só funciona com boletos criados no RanBank.</small></label>
             {lookupError && <p className="bk-error" role="alert">{lookupError}</p>}
@@ -75,6 +85,6 @@ function IssueBill({ onClose, onDone }: { onClose: () => void; onDone: () => Pro
     <label>Do que é<input value={form.description} maxLength={80} onChange={(event) => setForm({ ...form, description: event.target.value })} placeholder="Aula de violão" required /></label>
     <MoneyField label="Valor" value={form.amount} onChange={(amount) => setForm({ ...form, amount })} hint="Depois do vencimento: 2% de multa e 1% de juros ao mês." />
     <label>Vencimento<input type="date" min={dayFromNow(0)} value={form.dueDate} onChange={(event) => setForm({ ...form, dueDate: event.target.value })} required /></label>
-    <label>Chave Pix de quem vai pagar (opcional)<input value={form.pixKey} onChange={(event) => setForm({ ...form, pixKey: event.target.value })} placeholder="Deixe vazio para mandar só o código" /></label>
+    <label>Chave Pix de quem vai pagar (opcional)<input value={form.pixKey} onChange={(event) => setForm({ ...form, pixKey: event.target.value })} placeholder="Deixe vazio para mandar só o código" /><small>A pessoa precisa aceitar antes de o boleto valer como dívida.</small></label>
   </FormSheet>;
 }

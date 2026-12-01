@@ -12,7 +12,6 @@
  *   POST   familia/filhos/{id}/cobrar       manda um boleto de combinado
  *   POST   familia/filhos/{id}/senhas       troca as senhas da criança
  *   POST   familia/filhos/{id}/tarefas      cria uma tarefa com recompensa
- *   POST   familia/filhos/{id}/avancar      passa 30 dias na conta da criança
  *   PATCH  familia/tarefas/{id}             feita (criança), pagar, devolver ou cancelar (responsável)
  *   POST   familia/pedidos                  a criança pede uma compra ou um dinheiro extra
  *   PATCH  familia/pedidos/{id}             aprovar ou recusar (responsável), cancelar (criança)
@@ -265,11 +264,6 @@ async function childAction(sql: Sql, account: Row, child: Row, action: string, d
       noticeStep(id, "FAMILY", "Nova tarefa", `"${title}" vale ${reais(reward)}.`),
     ]);
     return json({ message: "Tarefa criada." }, 201);
-  }
-
-  if (action === "avancar") {
-    await atomically(sql, [[`SELECT rb_advance($1::bigint,$2::int)`, [id, DAYS_IN_MONTH]]]);
-    return json({ message: "Passaram 30 dias na conta da criança." });
   }
 
   return null;

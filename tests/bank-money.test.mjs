@@ -50,7 +50,7 @@ async function total() {
   const rows = await local.sql.query(`SELECT (SELECT SUM(balance+savings_balance) FROM bank_accounts)+(SELECT COALESCE(SUM(donate_balance),0) FROM bank_family) AS total`);
   return Number(rows[0].total).toFixed(2);
 }
-const inDays = (days) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+const inDays = (days) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(Date.now() + days * 86_400_000);
 
 test("Pix acontece inteiro ou não acontece, e um envio repetido vale uma vez", async () => {
   const ana = await adult("Ana Silva"); const beto = await adult("Beto Souza");
@@ -100,6 +100,7 @@ test("o boleto pago cai na conta de quem emitiu, com multa e juros no atraso", a
   await ana.refused("POST", "banking/bills", { barcode: bill.code, transactionPin: PIN }, /já foi pago/);
 
   const late = await beto.ok("POST", "banking/bills/issue", { description: "Mensalidade", amount: 100, dueDate: inDays(1), pixKey: ana.email });
+  await ana.ok("PATCH", `banking/bills/${late.id}/accept`, {});
   await local.sql.query(`UPDATE bank_bills SET due_date=rb_today()-30 WHERE code=$1`, [late.code]);
   const seen = await ana.ok("GET", "banking/bills");
   assert.equal(seen.toPay.find((item) => item.code === late.code).total, 103); // 2% de multa + 1% do mês
@@ -112,6 +113,26 @@ test("o boleto pago cai na conta de quem emitiu, com multa e juros no atraso", a
   await ana.ok("POST", "banking/bills", { barcode: late.code, expectedAmount: 103, transactionPin: PIN });
   await ana.ok("PUT", "banking/card/limit", { limit: 900, transactionPin: PIN });
   assert.equal(await beto.balance(), 363);
+});
+
+test("boleto de outra pessoa só vira dívida se quem recebeu aceitar", async () => {
+  const ana = await adult("Ana Cobrada"); const beto = await adult("Beto Estranho"); const mae = await adult("Mãe Boleto"); const lua = await child(mae);
+  const send = (extra = {}) => ({ description: "Cobrança estranha", amount: 90, dueDate: inDays(2), pixKey: ana.email, ...extra });
+  const bill = await beto.ok("POST", "banking/bills/issue", send());
+  await local.sql.query(`UPDATE bank_bills SET due_date=rb_today()-30 WHERE id=$1`, [bill.id]);
+  const seen = await ana.ok("GET", "banking/bills");
+  assert.deepEqual([seen.overdue, seen.toPay[0].total, seen.toPay[0].accepted, seen.toPay[0].lateDays], [0, 90, false, 0]);
+  await ana.ok("PUT", "banking/card/limit", { limit: 900, transactionPin: PIN });
+  await ana.refused("PATCH", `banking/bills/${bill.id}/accept`, {}, /já passou/);
+  await beto.refused("PATCH", `banking/bills/${bill.id}/refuse`, {}, /não encontrado/, 404);
+  await ana.ok("PATCH", `banking/bills/${bill.id}/refuse`, {});
+  await ana.refused("PATCH", `banking/bills/${bill.id}/refuse`, {}, /já foi respondido/);
+  await ana.refused("POST", "banking/bills", { barcode: bill.code, transactionPin: PIN }, /cancelado/);
+  assert.equal((await beto.ok("GET", "banking/bills")).issued[0].status, "RECUSADO");
+  for (let i = 0; i < 3; i++) await beto.ok("POST", "banking/bills/issue", send());
+  await beto.refused("POST", "banking/bills/issue", send(), /ainda não respondeu/);
+  const key = (await lua.ok("GET", "familia")).me.pixKey;
+  await beto.refused("POST", "banking/bills/issue", send({ pixKey: key }), /quem cuida/);
 });
 
 test("só quem emitiu cancela o boleto", async () => {
@@ -237,7 +258,8 @@ test("mesada se divide em gastar, guardar e doar, e avisa quando falta saldo", a
   await lua.ok("POST", "familia/doar", { amount: 5, transactionPin: "4444" });
   assert.equal(await total(), before);
   // Passando um mês: quatro semanas de mesada, mas só três cabem no saldo de quem paga.
-  await mae.ok("POST", `familia/filhos/${lua.id}/avancar`, {});
+  await mae.refused("POST", `familia/filhos/${lua.id}/avancar`, {}, /./, 404);
+  await local.sql.query(`SELECT rb_advance($1::bigint,30)`, [lua.id]);
   me = (await lua.ok("GET", "familia")).me;
   assert.equal(await mae.balance(), 0);
   assert.equal(me.balance, 120);
@@ -261,7 +283,7 @@ test("tarefa paga uma vez só, meta e bônus da família", async () => {
   await lua.ok("POST", "banking/savings/deposit", { amount: 10, transactionPin: "4444" });
   await pai.ok("PATCH", `familia/filhos/${lua.id}`, { bonusRate: 5 });
   const before = await total();
-  await pai.ok("POST", `familia/filhos/${lua.id}/avancar`, {});
+  await local.sql.query(`SELECT rb_advance($1::bigint,30)`, [lua.id]);
   const me = (await lua.ok("GET", "familia")).me;
   assert.equal(me.savings, 10.6); // R$ 10 + 1,05% do banco + 5% da família
   assert.deepEqual(me.goal, { name: "Bicicleta", target: 400 });
@@ -330,29 +352,33 @@ test("turma: prêmio, cobrança sem negativo, lojinha, boleto, juros e encerrame
   await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [ids.ana, ids.bia], amount: 100, reason: "Demais" }, /Saldo insuficiente/);
   assert.equal((await prof.ok("GET", `turmas/${id}`)).treasury, 170);
   await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [], amount: 1, reason: "nada" }, /pelo menos um/);
-  const charged = await prof.ok("POST", `turmas/${id}/cobrar`, { memberIds: [ids.ana, ids.bia], amount: 60, reason: "Atraso combinado" });
-  assert.match(charged.message, /1 aluno ficou com boleto/);
+  await prof.ok("POST", `turmas/${id}/boletos`, { memberIds: [ids.bia], description: "Aluguel da mesa", amount: 60, dueDate: inDays(7) });
+  for (const gone of ["cobrar", "reajustar", "emitir"]) await prof.refused("POST", `turmas/${id}/${gone}`, { memberIds: [ids.ana], amount: 5, reason: "teste", percent: 10 }, /desconhecida/, 404);
   let a = await ana.ok("GET", `turmas/${id}`); let b = await bia.ok("GET", `turmas/${id}`);
-  assert.deepEqual([a.balance, b.balance, b.bills[0].total], [20, 50, 60]);
+  assert.deepEqual([a.balance, b.balance, b.bills[0].total], [80, 50, 60]);
 
-  await prof.ok("POST", `turmas/${id}/itens`, { title: "Uma dica na prova", price: 8, level: "FACIL", perStudent: 1 });
+  await prof.ok("POST", `turmas/${id}/itens`, { title: "A resposta da 3", price: 8, level: "FACIL", perStudent: 9, exam: "Prova de frações" });
   const item = (await bia.ok("GET", `turmas/${id}`)).items[0];
+  assert.deepEqual([item.title, item.perStudent], ["Uma dica: Prova de frações", 1]);
   await bia.refused("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 5 }, /preço mudou/);
   await bia.ok("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 8 });
   await bia.refused("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 8 }, /máximo/);
+  // Dica de outra dificuldade, mas da mesma prova: continua sendo uma só.
+  await prof.ok("POST", `turmas/${id}/itens`, { price: 9, level: "DIFICIL", exam: "prova de FRAÇÕES" });
+  const other = (await bia.ok("GET", `turmas/${id}`)).items.find((entry) => entry.level === "DIFICIL");
+  await bia.refused("POST", `turmas/${id}/comprar`, { itemId: other.id, expectedPrice: 9 }, /dica desta prova/);
+  await prof.refused("POST", `turmas/${id}/itens`, { title: "Dica", price: 9, level: "MEDIA" }, /qual prova/);
   const order = (await prof.ok("GET", `turmas/${id}`)).orders[0];
   await prof.ok("PATCH", `turmas/${id}/compras/${order.id}`, { action: "estornar" });
   await prof.refused("PATCH", `turmas/${id}/compras/${order.id}`, { action: "entregar" }, /já foi resolvida/);
   assert.equal((await bia.ok("GET", `turmas/${id}`)).balance, 50);
-  await prof.ok("POST", `turmas/${id}/reajustar`, { percent: 50 });
-  assert.equal((await bia.ok("GET", `turmas/${id}`)).items[0].price, 12);
+  await prof.ok("PATCH", `turmas/${id}/itens/${item.id}`, { price: 12 });
 
   await ana.ok("POST", `turmas/${id}/guardar`, { amount: 20 });
-  await prof.ok("PATCH", `turmas/${id}/taxa`, { rate: 2 });
-  await prof.refused("PATCH", `turmas/${id}/taxa`, { rate: 20 }, /0% a 2%/);
+  await prof.refused("PATCH", `turmas/${id}/taxa`, { rate: 2 }, /desconhecida/, 404);
   await prof.ok("POST", `turmas/${id}/avancar`, {});
   a = await ana.ok("GET", `turmas/${id}`); b = await bia.ok("GET", `turmas/${id}`);
-  assert.equal(a.savings, 20.4);
+  assert.equal(a.savings, 20.21);
   assert.equal(b.bills[0].lateDays, 23);
   assert.ok((await bia.ok("GET", "notifications")).some((notice) => notice.title === "Boleto vencido"), "o aviso chega na pessoa, não na carteira");
   await bia.refused("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 12 }, /boletos vencidos/);

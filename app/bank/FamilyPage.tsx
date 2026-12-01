@@ -27,7 +27,7 @@ const modeTitle = (mode: Mode) => MODES.find((item) => item.id === mode)?.title 
 const ASK_STATUS: Record<string, [string, string]> = { PENDENTE: ["is-warn", "Esperando"], APROVADO: ["is-ok", "Aprovado"], RECUSADO: ["is-bad", "Recusado"], CANCELADO: ["", "Cancelado"] };
 const ASK_KIND: Record<Ask["type"], string> = { PIX: "Pix", BOLETO: "Boleto", COMPRA: "Compra", EXTRA: "Dinheiro extra" };
 
-type Dialog = { kind: "open" | "send" | "bill" | "allowance" | "rules" | "pins" | "task" | "close" | "month"; child?: Child } | { kind: "approve"; ask: Ask; child: Child } | { kind: "refuse"; ask: Ask; child: Child } | { kind: "pay"; task: Task; child: Child } | null;
+type Dialog = { kind: "open" | "send" | "bill" | "allowance" | "rules" | "pins" | "task" | "close"; child?: Child } | { kind: "approve"; ask: Ask; child: Child } | { kind: "refuse"; ask: Ask; child: Child } | { kind: "pay"; task: Task; child: Child } | null;
 
 export default function FamilyPage({ signal, onChanged, onSavings, onBills }: { signal: number; onChanged: () => void; onSavings: () => void; onBills: () => void }) {
   const { data, error, load } = useBankData<Family>("/familia", signal);
@@ -132,7 +132,6 @@ function GuardianHome({ family, onDone }: { family: Extract<Family, { role: "GUA
           <div><dt>Conta para entrar</dt><dd>{child.accountNumber}</dd></div>
         </dl>
         <div className="fam-actions">
-          <button className="bk-mini-btn" onClick={() => setDialog({ kind: "month", child })}>Passar 1 mês</button>
           <button className="bk-mini-btn" onClick={() => setDialog({ kind: "pins", child })}>Trocar senhas</button>
           <button className="bk-mini-btn is-danger" onClick={() => setDialog({ kind: "close", child })}>Encerrar conta</button>
         </div>
@@ -162,7 +161,6 @@ function GuardianHome({ family, onDone }: { family: Extract<Family, { role: "GUA
     {dialog?.kind === "pins" && dialog.child && <Pins child={dialog.child} onClose={() => setDialog(null)} onDone={done} />}
     {dialog?.kind === "task" && dialog.child && <NewTask child={dialog.child} onClose={() => setDialog(null)} onDone={done} />}
     {dialog?.kind === "close" && dialog.child && <PinConfirm title={`Encerrar a conta de ${dialog.child.nickname}`} action="Encerrar conta" text="O saldo, o cofrinho e o pote de doação voltam para você. O apelido é apagado e a conta não volta." onClose={() => setDialog(null)} onSubmit={async (pin) => { const id = dialog.child?.id; await done((await callBank(`/familia/filhos/${id}`, "DELETE", { transactionPin: pin })).message ?? ""); }} />}
-    {dialog?.kind === "month" && dialog.child && <FormSheet title="Passar 1 mês" action="Passar 1 mês" onClose={() => setDialog(null)} onSubmit={async () => { await done((await callBank(`/familia/filhos/${dialog.child?.id}/avancar`, "POST", {})).message ?? ""); }}><p className="bk-lead">A conta de {dialog.child.nickname} avança 30 dias: o cofrinho rende, a mesada cai e os boletos podem vencer. Não dá para voltar.</p></FormSheet>}
     {dialog?.kind === "approve" && <Approve ask={dialog.ask} child={dialog.child} onClose={() => setDialog(null)} onDone={done} />}
     {dialog?.kind === "refuse" && <Refuse ask={dialog.ask} onClose={() => setDialog(null)} onDone={done} />}
     {dialog?.kind === "pay" && <PinConfirm title="Pagar recompensa" action={`Pagar ${brl(dialog.task.reward)}`} text={`${dialog.child.nickname} fez “${dialog.task.title}”.`} onClose={() => setDialog(null)} onSubmit={async (pin) => { await done((await callBank(`/familia/tarefas/${dialog.task.id}`, "PATCH", { action: "pagar", transactionPin: pin })).message ?? ""); }} />}

@@ -13,7 +13,7 @@ export function normalizePixKey(value: unknown) {
 /** Conta dona da chave. Contas desativadas não recebem. */
 export async function pixRecipient(sql: Sql, key: unknown) {
   const rows = await sql.query(
-    `SELECT a.id,a.customer_name,a.account_number,k.display_key,k.key_type FROM pix_keys k JOIN bank_accounts a ON a.id=k.account_id
+    `SELECT a.id,a.customer_name,a.account_number,a.role,k.display_key,k.key_type FROM pix_keys k JOIN bank_accounts a ON a.id=k.account_id
      WHERE k.normalized_key=$1 AND a.active=TRUE AND a.deleted_at IS NULL`, [normalizePixKey(key)]);
   return rows[0] as Row | undefined;
 }

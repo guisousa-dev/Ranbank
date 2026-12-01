@@ -13,14 +13,11 @@
  *   GET    turmas/{id}                        painel do professor ou carteira do aluno
  *   DELETE turmas/{id}                        encerra a turma
  *   POST   turmas/{id}/premiar                paga alunos escolhidos
- *   POST   turmas/{id}/cobrar                 cobra um combinado (sem saldo, vira boleto)
  *   POST   turmas/{id}/boletos                manda boleto para alunos escolhidos
  *   POST   turmas/{id}/itens                  põe um item na lojinha
  *   PATCH  turmas/{id}/itens/{item}           muda preço ou esconde
- *   POST   turmas/{id}/reajustar              muda todos os preços (inflação)
  *   PATCH  turmas/{id}/compras/{compra}       entrega ou devolve o dinheiro
  *   POST   turmas/{id}/avancar                passa um mês para a turma toda
- *   PATCH  turmas/{id}/taxa                   muda o juro do cofrinho da turma
  *   DELETE turmas/{id}/alunos/{vinculo}       tira um aluno
  *   POST   turmas/{id}/comprar                o aluno compra um item
  *   POST   turmas/{id}/guardar                o aluno guarda ou resgata
@@ -28,8 +25,8 @@
  *   POST   turmas/{id}/sair                   o aluno sai da turma
  */
 
-import { SYSTEM, amountOf, atomically, body, digits, error, freeAccountId, gate, isAdult, json, money, noticeStep, percentOf, reais, textOf, transferStep, walletStep, type Row, type Sql, type Step } from "./bank-core";
-import { billStep, billView, billsStep, newBillCode, readBill } from "./bank-bills";
+import { SYSTEM, amountOf, atomically, body, digits, error, freeAccountId, gate, isAdult, json, money, noticeStep, reais, textOf, transferStep, walletStep, type Row, type Sql, type Step } from "./bank-core";
+import { billStep, billView, billsStep, readBill } from "./bank-bills";
 import { leaveClassSteps } from "./bank-family";
 
 const MAX_CLASSES = 10;
@@ -37,7 +34,7 @@ const MAX_STUDENTS = 60;
 // Verba que cada aluno traz uma única vez. Ninguém digita esses valores.
 const START_WALLET = 50;
 const START_FUND = 100;
-const MAX_RATE = 2;
+// GERAL é um privilégio; os outros são dica de questão, no máximo uma por aluno em cada prova.
 const LEVELS = ["GERAL", "FACIL", "MEDIA", "DIFICIL"];
 const DAYS_IN_MONTH = 30;
 // Sem letras e números que se confundem (0/O, 1/I/L).
@@ -50,7 +47,7 @@ const shortName = (account: Row) => {
   return (parts.length > 1 ? `${parts[0]} ${parts[parts.length - 1][0]}.` : parts[0]).slice(0, 40);
 };
 const transactionView = (row: Row) => ({ id: Number(row.id), title: row.title, detail: row.detail, amount: money(row.amount), type: row.type, occurredAt: row.occurred_at });
-const itemView = (row: Row) => ({ id: Number(row.id), title: row.title, level: row.level, price: money(row.price), perStudent: row.per_student === null ? null : Number(row.per_student), active: Boolean(row.active), bought: Number(row.bought ?? 0) });
+const itemView = (row: Row) => ({ id: Number(row.id), title: row.title, level: row.level, exam: row.exam ?? null, price: money(row.price), perStudent: row.per_student === null ? null : Number(row.per_student), active: Boolean(row.active), bought: Number(row.bought ?? 0) });
 const orderView = (row: Row) => ({ id: Number(row.id), title: row.title, price: money(row.price), status: row.status, student: row.nickname ?? null, createdAt: row.created_at });
 
 /* Telas -------------------------------------------------------------------- */
@@ -195,7 +192,7 @@ async function chosenMembers(sql: Sql, classId: number, ids: unknown) {
 async function teacherAction(sql: Sql, room: Row, action: string, data: Row): Promise<Response | null> {
   const id = Number(room.id); const treasury = Number(room.treasury_id);
 
-  if (action === "premiar" || action === "cobrar" || action === "boletos") {
+  if (action === "premiar" || action === "boletos") {
     const members = await chosenMembers(sql, id, data.memberIds);
     if (!members.length) return error("Escolha pelo menos um aluno.", 422);
     if (action === "boletos") {
@@ -210,37 +207,25 @@ async function teacherAction(sql: Sql, room: Row, action: string, data: Row): Pr
     const amount = amountOf(data.amount); const reason = textOf(data.reason, 80);
     if (!amount) return error("Informe um valor positivo.", 422);
     if (reason.length < 3) return error("Conte o motivo. O aluno vai ver.", 422);
-    if (action === "premiar") {
-      await atomically(sql, members.flatMap((member): Step[] => [
-        transferStep({ from: treasury, to: Number(member.wallet_id), amount, outTitle: "Prêmio", inTitle: "Prêmio", outDetail: `${member.nickname} · ${reason}`, inDetail: reason }),
-        noticeStep(Number(member.member_id), "CLASS", `Prêmio em ${room.name}`, `Você ganhou ${reais(amount)}: ${reason}.`),
-      ]));
-      return json({ message: members.length === 1 ? "Prêmio enviado." : `Prêmio enviado para ${members.length} alunos.` });
-    }
-    // Quem não tem saldo não fica negativo: recebe um boleto para pagar em 7 dias.
-    const results = await atomically(sql, members.map((member): Step => [
-      `SELECT rb_class_charge($1::bigint,$2::bigint,$3::bigint,$4::numeric,$5::text,$6::text,$7::text,$8::text) AS billed`,
-      [id, Number(member.wallet_id), treasury, amount, reason, member.nickname, room.name, newBillCode()],
+    await atomically(sql, members.flatMap((member): Step[] => [
+      transferStep({ from: treasury, to: Number(member.wallet_id), amount, outTitle: "Prêmio", inTitle: "Prêmio", outDetail: `${member.nickname} · ${reason}`, inDetail: reason }),
+      noticeStep(Number(member.member_id), "CLASS", `Prêmio em ${room.name}`, `Você ganhou ${reais(amount)}: ${reason}.`),
     ]));
-    const billed = results.filter(([row]) => row.billed === true).length;
-    return json({ message: billed ? `Cobrança feita. ${billed === 1 ? "1 aluno ficou" : `${billed} alunos ficaram`} com boleto por falta de saldo.` : "Cobrança feita." });
+    return json({ message: members.length === 1 ? "Prêmio enviado." : `Prêmio enviado para ${members.length} alunos.` });
   }
 
   if (action === "itens") {
-    const title = textOf(data.title, 80); const price = amountOf(data.price); const level = String(data.level ?? "GERAL");
-    const per = data.perStudent ? Math.floor(Number(data.perStudent)) : null;
+    const price = amountOf(data.price); const level = String(data.level ?? "GERAL"); const hint = level !== "GERAL";
+    const exam = hint ? textOf(data.exam, 60) : null;
+    // O nome da dica é montado aqui: a lojinha não vende resposta.
+    const title = hint ? `Uma dica: ${exam}` : textOf(data.title, 80);
+    const per = hint ? 1 : data.perStudent ? Math.floor(Number(data.perStudent)) : null;
+    if (hint && String(exam).length < 3) return error("Conte de qual prova é a dica.", 422);
     if (title.length < 3 || !price) return error("Dê um nome e um preço para o item.", 422);
     if (!LEVELS.includes(level)) return error("Escolha a dificuldade.", 422);
     if (per !== null && !(per >= 1 && per <= 99)) return error("O limite por aluno vai de 1 a 99.", 422);
-    await atomically(sql, [gate(`INSERT INTO bank_class_items(class_id,title,level,price,per_student) SELECT $1::bigint,$2,$3,$4::numeric,$5::int WHERE (SELECT COUNT(*) FROM bank_class_items WHERE class_id=$1) < 60 RETURNING id`, [id, title, level, price, per], "A lojinha já tem 60 itens.")]);
+    await atomically(sql, [gate(`INSERT INTO bank_class_items(class_id,title,level,price,per_student,exam) SELECT $1::bigint,$2,$3,$4::numeric,$5::int,$6 WHERE (SELECT COUNT(*) FROM bank_class_items WHERE class_id=$1) < 60 RETURNING id`, [id, title, level, price, per, exam], "A lojinha já tem 60 itens.")]);
     return json({ message: "Item na lojinha." }, 201);
-  }
-
-  if (action === "reajustar") {
-    const percent = Number(data.percent);
-    if (!Number.isFinite(percent) || percent < -50 || percent > 100 || percent === 0) return error("O reajuste vai de -50% a 100%.", 422);
-    await sql.query(`UPDATE bank_class_items SET price=GREATEST(0.01, round(price*(1+$2::numeric/100),2)) WHERE class_id=$1 AND active`, [id, percent]);
-    return json({ message: "Preços reajustados." });
   }
 
   if (action === "avancar") {
@@ -290,6 +275,7 @@ async function studentAction(sql: Sql, room: Row, member: Row, action: string, d
       [`SELECT 1 FROM bank_accounts WHERE id=$1 FOR UPDATE`, [wallet]],
       [`SELECT rb_require(rb_overdue($1::bigint)=0, 'Pague os boletos vencidos para voltar a comprar.')`, [wallet]],
       [`SELECT rb_require($3::int IS NULL OR (SELECT COUNT(*) FROM bank_class_orders WHERE item_id=$1 AND member_id=$2 AND status<>'ESTORNADO') < $3::int, 'Você já comprou o máximo deste item.')`, [Number(item.id), Number(member.id), item.per_student === null ? null : Number(item.per_student)]],
+      [`SELECT rb_require($3::text IS NULL OR NOT EXISTS (SELECT 1 FROM bank_class_orders o JOIN bank_class_items i ON i.id=o.item_id WHERE i.class_id=$1 AND o.member_id=$2 AND o.status<>'ESTORNADO' AND lower(i.exam)=lower($3::text)), 'Você já comprou a sua dica desta prova.')`, [Number(room.id), Number(member.id), item.exam ?? null]],
       transferStep({ from: wallet, to: treasury, amount: price, outTitle: "Compra na lojinha", inTitle: "Venda na lojinha", outDetail: item.title, inDetail: `${member.nickname} · ${item.title}` }),
       [`INSERT INTO bank_class_orders(class_id,item_id,member_id,title,price) VALUES($1,$2,$3,$4,$5::numeric)`, [Number(room.id), Number(item.id), Number(member.id), item.title, price]],
       noticeStep(Number(room.teacher_id), "CLASS", `Compra em ${room.name}`, `${member.nickname} comprou "${item.title}".`),
@@ -364,17 +350,6 @@ export async function handleClasses(sql: Sql, request: Request, path: string, ac
       return json({ message: "Turma encerrada." });
     }
     if (method === "POST" && action && !target) { const done = await teacherAction(sql, room, action, data); if (done) return done; }
-    if (method === "PATCH" && action === "taxa") {
-      const rate = percentOf(data.rate, MAX_RATE);
-      if (rate === null) return error(`O juro vai de 0% a ${MAX_RATE}% por mês.`, 422);
-      const wallets = await sql.query(`SELECT wallet_id FROM bank_class_members WHERE class_id=$1 AND status='ATIVO' ORDER BY wallet_id`, [Number(room.id)]);
-      await atomically(sql, [
-        [`UPDATE bank_classes SET rate=$2::numeric WHERE id=$1`, [Number(room.id), rate]],
-        // O juro antigo conta até hoje; o novo vale daqui para a frente.
-        ...wallets.flatMap((row): Step[] => [[`SELECT rb_accrue($1::bigint)`, [Number(row.wallet_id)]], [`UPDATE bank_savings_state SET monthly_rate=$2::numeric WHERE account_id=$1`, [Number(row.wallet_id), rate]]]),
-      ]);
-      return json({ message: "Juro atualizado." });
-    }
     if (method === "PATCH" && action === "itens" && target) {
       const price = data.price === undefined ? null : amountOf(data.price);
       if (price === 0) return error("Informe um preço positivo.", 422);

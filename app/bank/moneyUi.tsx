@@ -22,7 +22,7 @@ export const dayFromNow = (days: number) => {
 };
 
 export type Movement = { id: number; title: string; detail: string; amount: number; type: "credit" | "debit"; occurredAt: string };
-export type BillView = { id: number; code: string; description: string; issuer: string; payer: string | null; amount: number; total: number; dueDate: string; lateDays: number; status: string; finePct: number; interestPct: number };
+export type BillView = { id: number; code: string; description: string; issuer: string; payer: string | null; amount: number; total: number; dueDate: string; lateDays: number; status: string; accepted: boolean; finePct: number; interestPct: number };
 
 /** Chama a API e devolve a resposta, ou a mensagem de erro pronta para a pessoa. */
 export async function callBank<T = { message?: string }>(path: string, method = "GET", body?: unknown): Promise<T> {
@@ -89,6 +89,8 @@ export function Movements({ items, empty = "Nenhuma movimentação ainda." }: { 
 
 export function BillStatus({ bill }: { bill: BillView }) {
   if (bill.status === "PAGO") return <b className="bk-pill is-ok">Pago</b>;
+  if (bill.status === "RECUSADO") return <b className="bk-pill is-bad">Recusado</b>;
+  if (bill.status === "ABERTO" && !bill.accepted) return <b className="bk-pill">Esperando aceite</b>;
   if (bill.status === "CANCELADO") return <b className="bk-pill">Cancelado</b>;
   return bill.lateDays > 0
     ? <b className="bk-pill is-bad">Venceu há {bill.lateDays} {bill.lateDays === 1 ? "dia" : "dias"}</b>

@@ -11,14 +11,14 @@ type List = {
   attending: Array<{ id: number; name: string; teacher: string; status: string; balance: number }>;
   children: Array<{ memberId: number; child: string; name: string; teacher: string; status: string; balance: number; savings: number }>;
 };
-type Item = { id: number; title: string; level: string; price: number; perStudent: number | null; active: boolean; bought: number };
+type Item = { id: number; title: string; level: string; exam: string | null; price: number; perStudent: number | null; active: boolean; bought: number };
 type Order = { id: number; title: string; price: number; status: "PAGO" | "ENTREGUE" | "ESTORNADO"; student: string | null };
 type Member = { id: number; nickname: string; status: string; balance: number; savings: number; overdue: number; bills: number };
 type Teacher = { role: "TEACHER"; id: number; name: string; code: string; treasury: number; issued: number; perStudent: { wallet: number; fund: number }; rate: number; months: number; inHands: number; members: Member[]; items: Item[]; orders: Order[]; openBills: { count: number; total: number }; transactions: Movement[] };
 type Student = { role: "STUDENT"; id: number; name: string; nickname: string; rate: number; months: number; balance: number; savings: number; accrued: number; totalYield: number; nextPayout: string | null; overdue: number; items: Item[]; orders: Order[]; bills: BillView[]; transactions: Movement[] };
 type Room = Teacher | Student | { role: "WAITING"; id: number; name: string };
 
-const LEVELS: Record<string, string> = { GERAL: "Geral", FACIL: "Fácil", MEDIA: "Média", DIFICIL: "Difícil" };
+const LEVELS: Record<string, string> = { GERAL: "Privilégio", FACIL: "Dica de questão fácil", MEDIA: "Dica de questão média", DIFICIL: "Dica de questão difícil" };
 const ORDER_STATUS: Record<Order["status"], [string, string]> = { PAGO: ["is-warn", "Para entregar"], ENTREGUE: ["is-ok", "Entregue"], ESTORNADO: ["", "Devolvido"] };
 
 export default function ClassPage({ signal, onChanged }: { signal: number; onChanged: () => void }) {
@@ -115,7 +115,7 @@ function ClassRoom({ id, signal, onBack, onChanged }: { id: number; signal: numb
   );
 }
 
-type TeacherDialog = "reward" | "charge" | "bill" | "item" | "adjust" | "rate" | "month" | { item: Item } | null;
+type TeacherDialog = "reward" | "bill" | "item" | "month" | { item: Item } | null;
 
 function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promise<void>; onBack: () => void }) {
   const { notice, done, act } = useActions(load);
@@ -145,7 +145,6 @@ function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promis
       </div>
       <div className="fam-actions">
         <button className="bk-mini-btn is-strong" onClick={() => setDialog("month")}>Passar 1 mês</button>
-        <button className="bk-mini-btn" onClick={() => setDialog("rate")}>Mudar o juro</button>
         <button className="bk-mini-btn is-danger" onClick={() => { void end(); }}>Encerrar turma</button>
       </div>
     </section>
@@ -164,7 +163,6 @@ function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promis
       </li>)}</ul> : <p className="bk-muted">Ninguém entrou ainda. Passe o código {room.code} para a turma.</p>}
       {active.length > 0 && <div className="fam-actions">
         <button className="bk-mini-btn is-strong" disabled={!chosen.length} onClick={() => setDialog("reward")}>Premiar</button>
-        <button className="bk-mini-btn" disabled={!chosen.length} onClick={() => setDialog("charge")}>Cobrar combinado</button>
         <button className="bk-mini-btn" disabled={!chosen.length} onClick={() => setDialog("bill")}>Mandar boleto</button>
         <small className="bk-muted">{chosen.length ? `${chosen.length} ${chosen.length === 1 ? "marcado" : "marcados"}` : "Marque os alunos para agir"}</small>
       </div>}
@@ -172,31 +170,29 @@ function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promis
 
     <div className="fam-grid">
       <section className="bk-panel">
-        <div className="fam-title"><h2 className="bk-panel-title">Lojinha</h2><span className="bk-row-actions">{room.items.some((item) => item.active) && <button className="bk-mini-btn" onClick={() => setDialog("adjust")}>Reajustar</button>}<button className="bk-mini-btn is-strong" onClick={() => setDialog("item")}>Novo item</button></span></div>
-        {room.items.length ? <ul className="bk-rows">{room.items.map((item) => <li key={item.id} className={item.active ? "" : "is-off"}><div><strong>{item.title}</strong><small>{LEVELS[item.level] ?? item.level}{item.perStudent ? ` · até ${item.perStudent} por aluno` : ""} · {item.bought} {item.bought === 1 ? "venda" : "vendas"}</small></div><b>{brl(item.price)}</b><span className="bk-row-actions"><button className="bk-mini-btn" onClick={() => setDialog({ item })}>Preço</button><button className="bk-mini-btn" onClick={() => act(`${base}/itens/${item.id}`, "PATCH", { active: !item.active })}>{item.active ? "Esconder" : "Mostrar"}</button></span></li>)}</ul>
-          : <p className="bk-muted">Coloque itens como “uma dica na prova” ou “escolher o tema”.</p>}
+        <div className="fam-title"><h2 className="bk-panel-title">Lojinha</h2><button className="bk-mini-btn is-strong" onClick={() => setDialog("item")}>Novo item</button></div>
+        {room.items.length ? <ul className="bk-rows">{room.items.map((item) => <li key={item.id} className={item.active ? "" : "is-off"}><div><strong>{item.title}</strong><small>{LEVELS[item.level] ?? item.level}{item.exam ? " · uma por aluno" : item.perStudent ? ` · até ${item.perStudent} por aluno` : ""} · {item.bought} {item.bought === 1 ? "venda" : "vendas"}</small></div><b>{brl(item.price)}</b><span className="bk-row-actions"><button className="bk-mini-btn" onClick={() => setDialog({ item })}>Preço</button><button className="bk-mini-btn" onClick={() => act(`${base}/itens/${item.id}`, "PATCH", { active: !item.active })}>{item.active ? "Esconder" : "Mostrar"}</button></span></li>)}</ul>
+          : <p className="bk-muted">Coloque privilégios, como “escolher o tema”, ou uma dica para a prova.</p>}
       </section>
       <section className="bk-panel"><h2 className="bk-panel-title">Caixa da turma</h2>{room.openBills.count > 0 && <p className="bk-note">{room.openBills.count} {room.openBills.count === 1 ? "boleto aberto" : "boletos abertos"}, somando {brl(room.openBills.total)}.</p>}<Movements items={room.transactions} /></section>
     </div>
 
-    {(dialog === "reward" || dialog === "charge") && <Pay kind={dialog} base={base} members={chosen} treasury={room.treasury} onClose={close} onDone={async (message) => { setPicked([]); await done(message); }} />}
+    {dialog === "reward" && <Reward base={base} members={chosen} treasury={room.treasury} onClose={close} onDone={async (message) => { setPicked([]); await done(message); }} />}
     {dialog === "bill" && <ClassBill base={base} members={chosen} onClose={close} onDone={async (message) => { setPicked([]); await done(message); }} />}
     {dialog === "item" && <NewItem base={base} onClose={close} onDone={done} />}
     {dialog && typeof dialog === "object" && <OneValue title={`Preço de “${dialog.item.title}”`} action="Mudar preço" start={asCents(dialog.item.price)} onClose={close} onSubmit={async (price) => { await done((await callBank(`${base}/itens/${dialog.item.id}`, "PATCH", { price })).message ?? ""); }} />}
-    {dialog === "adjust" && <Slider title="Reajustar preços" action="Reajustar" note="Muda o preço de todos os itens à mostra." min={-50} max={100} step={5} start={10} onClose={close} onSubmit={async (percent) => { await done((await callBank(`${base}/reajustar`, "POST", { percent })).message ?? ""); }} />}
-    {dialog === "rate" && <Slider title="Juro do cofrinho" action="Mudar o juro" note="Vale para todas as carteiras, de hoje em diante." min={0} max={2} step={0.05} start={room.rate} onClose={close} onSubmit={async (rate) => { await done((await callBank(`${base}/taxa`, "PATCH", { rate })).message ?? ""); }} />}
     {dialog === "month" && <FormSheet title="Passar 1 mês" action="Passar 1 mês" onClose={close} onSubmit={async () => { await done((await callBank(`${base}/avancar`, "POST", {})).message ?? ""); }}><p className="bk-lead">A turma avança 30 dias: os cofrinhos rendem e os boletos abertos podem vencer, com multa e juros. Não dá para voltar.</p></FormSheet>}
   </>;
 }
 
-function Pay({ kind, base, members, treasury, onClose, onDone }: SheetProps & { kind: "reward" | "charge"; base: string; members: Member[]; treasury: number }) {
+function Reward({ base, members, treasury, onClose, onDone }: SheetProps & { base: string; members: Member[]; treasury: number }) {
   const [amount, setAmount] = useState(""); const [reason, setReason] = useState("");
-  const reward = kind === "reward"; const total = readCents(amount) * members.length;
+  const total = readCents(amount) * members.length;
   const names = members.length > 4 ? `${members.length} alunos` : members.map((member) => member.nickname).join(", ");
-  return <FormSheet title={reward ? "Premiar" : "Cobrar combinado"} action={reward ? "Premiar" : "Cobrar"} onClose={onClose} onSubmit={async () => { await onDone((await callBank(`${base}/${reward ? "premiar" : "cobrar"}`, "POST", { memberIds: members.map((member) => member.id), amount: readCents(amount), reason })).message ?? ""); }}>
+  return <FormSheet title="Premiar" action="Premiar" onClose={onClose} onSubmit={async () => { await onDone((await callBank(`${base}/premiar`, "POST", { memberIds: members.map((member) => member.id), amount: readCents(amount), reason })).message ?? ""); }}>
     <p className="bk-lead">{names}</p>
-    <MoneyField label="Valor para cada um" value={amount} onChange={setAmount} hint={reward ? `Total de ${brl(total)}. O caixa tem ${brl(treasury)}.` : "Quem não tiver saldo recebe um boleto para 7 dias. Ninguém fica negativo."} />
-    <label>Motivo (o aluno vai ver)<input value={reason} maxLength={80} onChange={(event) => setReason(event.target.value)} placeholder={reward ? "Ajudou um colega" : "Atraso na entrega combinada"} required /></label>
+    <MoneyField label="Valor para cada um" value={amount} onChange={setAmount} hint={`Total de ${brl(total)}. O caixa tem ${brl(treasury)}.`} />
+    <label>Motivo (o aluno vai ver)<input value={reason} maxLength={80} onChange={(event) => setReason(event.target.value)} placeholder="Ajudou um colega" required /></label>
   </FormSheet>;
 }
 
@@ -210,13 +206,16 @@ function ClassBill({ base, members, onClose, onDone }: SheetProps & { base: stri
 }
 
 function NewItem({ base, onClose, onDone }: SheetProps & { base: string }) {
-  const [form, setForm] = useState({ title: "", price: "", level: "GERAL", perStudent: "" });
+  const [form, setForm] = useState({ title: "", price: "", level: "GERAL", exam: "", perStudent: "" });
+  const hint = form.level !== "GERAL";
   return <FormSheet title="Novo item" action="Pôr na lojinha" onClose={onClose} onSubmit={async () => { await onDone((await callBank(`${base}/itens`, "POST", { ...form, price: readCents(form.price), perStudent: form.perStudent ? Number(form.perStudent) : null })).message ?? ""); }}>
-    <div className="lab-chips">{["Uma dica na prova", "Eliminar uma alternativa", "Mais 10 minutos", "Escolher o tema"].map((title) => <button type="button" key={title} onClick={() => setForm({ ...form, title })}>{title}</button>)}</div>
-    <label>Nome<input value={form.title} maxLength={80} onChange={(event) => setForm({ ...form, title: event.target.value })} required /></label>
-    <div className="fam-two"><MoneyField label="Preço" value={form.price} onChange={(price) => setForm({ ...form, price })} />
-      <label>Dificuldade<select className="bk-select" value={form.level} onChange={(event) => setForm({ ...form, level: event.target.value })}>{Object.entries(LEVELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label></div>
-    <label>Limite por aluno (opcional)<input value={form.perStudent} onChange={(event) => setForm({ ...form, perStudent: event.target.value.replace(/\D/g, "").slice(0, 2) })} inputMode="numeric" placeholder="Sem limite" /></label>
+    <label>Tipo<select className="bk-select" value={form.level} onChange={(event) => setForm({ ...form, level: event.target.value })}>{Object.entries(LEVELS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}</select></label>
+    {hint ? <label>De qual prova<input value={form.exam} maxLength={60} onChange={(event) => setForm({ ...form, exam: event.target.value })} placeholder="Prova de frações" required /><small>Uma dica por aluno em cada prova. Dê um caminho, nunca a resposta.</small></label> : <>
+      <div className="lab-chips">{["Escolher o tema", "Escolher o lugar", "Escolher a música", "Liderar o grupo"].map((title) => <button type="button" key={title} onClick={() => setForm({ ...form, title })}>{title}</button>)}</div>
+      <label>Nome<input value={form.title} maxLength={80} onChange={(event) => setForm({ ...form, title: event.target.value })} required /></label>
+    </>}
+    <MoneyField label="Preço" value={form.price} onChange={(price) => setForm({ ...form, price })} />
+    {!hint && <label>Limite por aluno (opcional)<input value={form.perStudent} onChange={(event) => setForm({ ...form, perStudent: event.target.value.replace(/\D/g, "").slice(0, 2) })} inputMode="numeric" placeholder="Sem limite" /></label>}
   </FormSheet>;
 }
 
@@ -225,17 +224,14 @@ function OneValue({ title, action, note, start = "", onClose, onSubmit }: { titl
   return <FormSheet title={title} action={action} onClose={onClose} onSubmit={() => onSubmit(readCents(value))}><MoneyField label="Valor" value={value} onChange={setValue} hint={note} /></FormSheet>;
 }
 
-function Slider({ title, action, note, min, max, step, start, onClose, onSubmit }: { title: string; action: string; note: string; min: number; max: number; step: number; start: number; onClose: () => void; onSubmit: (value: number) => Promise<void> }) {
-  const [value, setValue] = useState(start);
-  return <FormSheet title={title} action={action} onClose={onClose} onSubmit={() => onSubmit(value)}><label className="lab-range"><span>{note} <b>{value > 0 && min < 0 ? "+" : ""}{value.toLocaleString("pt-BR")}%</b></span><input type="range" min={min} max={max} step={step} value={value} onChange={(event) => setValue(Number(event.target.value))} aria-label={title} /></label></FormSheet>;
-}
-
 function StudentRoom({ room, load, onBack }: { room: Student; load: () => Promise<void>; onBack: () => void }) {
   const { notice, done } = useActions(load);
   const [dialog, setDialog] = useState<"save" | "take" | { item: Item } | { bill: BillView } | null>(null);
   const base = `/turmas/${room.id}`;
   const close = () => setDialog(null);
   const open = room.bills.filter((bill) => bill.status === "ABERTO");
+  // Só uma dica por prova, mesmo que a lojinha tenha dicas de várias dificuldades.
+  const hinted = new Set(room.items.filter((item) => item.exam && item.bought > 0).map((item) => item.exam?.toLowerCase()));
   const leave = async () => {
     if (!window.confirm(`Sair de ${room.name}? O que está na carteira volta para a turma.`)) return;
     try { await callBank(`${base}/sair`, "POST", {}); onBack(); } catch (cause) { await done(cause instanceof Error ? cause.message : "Não foi possível sair."); }
@@ -252,7 +248,7 @@ function StudentRoom({ room, load, onBack }: { room: Student; load: () => Promis
     </section>
     <div className="fam-grid">
       <section className="bk-panel"><h2 className="bk-panel-title">Lojinha</h2>
-        {room.items.length ? <ul className="bk-rows">{room.items.map((item) => { const full = item.perStudent !== null && item.bought >= item.perStudent; return <li key={item.id}><div><strong>{item.title}</strong><small>{LEVELS[item.level] ?? item.level}{item.perStudent ? ` · ${item.bought} de ${item.perStudent}` : ""}</small></div><button className="bk-mini-btn is-strong" disabled={full || room.overdue > 0 || item.price > room.balance} onClick={() => setDialog({ item })}>{full ? "Limite" : brl(item.price)}</button></li>; })}</ul> : <p className="bk-muted">A lojinha está vazia.</p>}
+        {room.items.length ? <ul className="bk-rows">{room.items.map((item) => { const full = item.exam ? hinted.has(item.exam.toLowerCase()) : item.perStudent !== null && item.bought >= item.perStudent; return <li key={item.id}><div><strong>{item.title}</strong><small>{LEVELS[item.level] ?? item.level}{item.exam ? " · uma por prova" : item.perStudent ? ` · ${item.bought} de ${item.perStudent}` : ""}</small></div><button className="bk-mini-btn is-strong" disabled={full || room.overdue > 0 || item.price > room.balance} onClick={() => setDialog({ item })}>{full ? "Já usou" : brl(item.price)}</button></li>; })}</ul> : <p className="bk-muted">A lojinha está vazia.</p>}
       </section>
       <section className="bk-panel"><h2 className="bk-panel-title">Boletos</h2>
         {room.bills.length ? <ul className="bk-rows">{room.bills.map((bill) => <li key={bill.id}><div><strong>{bill.description}</strong><small>{brl(bill.total)}{lateNote(bill) ? ` · ${lateNote(bill)}` : ""}</small><span><BillStatus bill={bill} /></span></div>{bill.status === "ABERTO" && <button className="bk-mini-btn is-strong" onClick={() => setDialog({ bill })}>Pagar</button>}</li>)}</ul> : <p className="bk-muted">Nenhum boleto.</p>}

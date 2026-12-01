@@ -58,6 +58,7 @@ const TABLES = [
     class_id BIGINT NOT NULL REFERENCES bank_classes(id),
     title VARCHAR(80) NOT NULL,
     level VARCHAR(16) NOT NULL DEFAULT 'GERAL',
+    exam VARCHAR(60),
     price NUMERIC(19,2) NOT NULL,
     per_student INTEGER,
     active BOOLEAN NOT NULL DEFAULT TRUE,
@@ -87,6 +88,8 @@ const TABLES = [
     interest_pct NUMERIC(6,2) NOT NULL DEFAULT 1,
     due_date DATE NOT NULL,
     status VARCHAR(16) NOT NULL DEFAULT 'ABERTO',
+    -- Boleto mandado por outra pessoa só vira dívida depois que quem recebeu aceita.
+    accepted BOOLEAN NOT NULL DEFAULT TRUE,
     overdue_notified BOOLEAN NOT NULL DEFAULT FALSE,
     paid_by BIGINT REFERENCES bank_accounts(id),
     paid_amount NUMERIC(19,2),
@@ -260,7 +263,7 @@ const FUNCTIONS = [
 
   `CREATE OR REPLACE FUNCTION rb_overdue(p_account BIGINT) RETURNS NUMERIC LANGUAGE sql STABLE AS $fn$
     SELECT COALESCE(SUM(rb_bill_total(amount,fine_pct,interest_pct,due_date,rb_today())),0) FROM bank_bills
-    WHERE payer_id=p_account AND status='ABERTO' AND due_date < rb_today()
+    WHERE payer_id=p_account AND status='ABERTO' AND accepted AND due_date < rb_today()
   $fn$`,
 
   // Paga um boleto. O valor confirmado precisa ser o valor de hoje.
@@ -272,7 +275,7 @@ const FUNCTIONS = [
     PERFORM rb_require(bill.status <> 'PAGO', 'Este boleto já foi pago.');
     PERFORM rb_require(bill.status = 'ABERTO', 'Este boleto foi cancelado.');
     PERFORM rb_require(bill.class_id IS NULL OR bill.payer_id = p_payer, 'Este boleto é de uma carteira da turma.');
-    total := rb_bill_total(bill.amount,bill.fine_pct,bill.interest_pct,bill.due_date,rb_today());
+    total := CASE WHEN bill.accepted THEN rb_bill_total(bill.amount,bill.fine_pct,bill.interest_pct,bill.due_date,rb_today()) ELSE bill.amount END;
     PERFORM rb_require(p_expected IS NULL OR p_expected = total, 'O valor deste boleto mudou. Confira de novo antes de pagar.');
     SELECT customer_name INTO payer_name FROM bank_accounts WHERE id=p_payer;
     SELECT customer_name INTO issuer_name FROM bank_accounts WHERE id=bill.issuer_id;
@@ -282,22 +285,6 @@ const FUNCTIONS = [
       PERFORM rb_notify(bill.issuer_id,'BILL','Boleto pago',payer_name||' pagou R$ '||total::numeric(19,2)||' de "'||bill.description||'".',bill.id::text);
     END IF;
     RETURN tx;
-  END $fn$`,
-
-  // Cobrança de um combinado da turma. Sem saldo, ninguém fica negativo: vira um boleto. Devolve TRUE quando virou boleto.
-  `CREATE OR REPLACE FUNCTION rb_class_charge(p_class BIGINT, p_wallet BIGINT, p_treasury BIGINT, p_amount NUMERIC, p_reason TEXT, p_nickname TEXT, p_room TEXT, p_code TEXT) RETURNS BOOLEAN LANGUAGE plpgsql AS $fn$
-  DECLARE have NUMERIC;
-  BEGIN
-    PERFORM 1 FROM bank_accounts WHERE id IN (p_wallet,p_treasury) ORDER BY id FOR UPDATE;
-    SELECT balance INTO have FROM bank_accounts WHERE id=p_wallet;
-    IF have >= p_amount THEN
-      PERFORM rb_transfer(p_wallet,p_treasury,p_amount,'Cobrança','Cobrança',p_reason,p_nickname||' · '||p_reason);
-      PERFORM rb_notify(p_wallet,'CLASS','Cobrança em '||p_room,'Saíram R$ '||p_amount::numeric(19,2)||' da carteira: '||p_reason||'.');
-      RETURN FALSE;
-    END IF;
-    INSERT INTO bank_bills(code,issuer_id,payer_id,class_id,description,amount,due_date) VALUES(p_code,p_treasury,p_wallet,p_class,p_reason,p_amount,rb_today()+7);
-    PERFORM rb_notify(p_wallet,'CLASS','Boleto em '||p_room,'Faltou saldo para "'||p_reason||'". Ficou um boleto de R$ '||p_amount::numeric(19,2)||' para pagar em 7 dias.');
-    RETURN TRUE;
   END $fn$`,
 
   // Regras da conta da criança. RB409 quer dizer "precisa pedir para o responsável".
@@ -397,7 +384,7 @@ const FUNCTIONS = [
     FOR item IN SELECT id FROM scheduled_operation WHERE account_id=p_account AND status='AGENDADO' AND scheduled_date <= rb_today() ORDER BY scheduled_date,id LOOP
       PERFORM rb_run_schedule(item.id);
     END LOOP;
-    FOR item IN UPDATE bank_bills SET overdue_notified=TRUE WHERE payer_id=p_account AND status='ABERTO' AND due_date < rb_today() AND NOT overdue_notified
+    FOR item IN UPDATE bank_bills SET overdue_notified=TRUE WHERE payer_id=p_account AND status='ABERTO' AND accepted AND due_date < rb_today() AND NOT overdue_notified
       RETURNING id,description,fine_pct,payer_id LOOP
       PERFORM rb_notify(item.payer_id,'BILL','Boleto vencido','"'||item.description||'" venceu. Agora tem multa de '||round(item.fine_pct,0)||'% e juros por dia de atraso.',item.id::text);
     END LOOP;
@@ -410,7 +397,7 @@ const FUNCTIONS = [
       SELECT DISTINCT due.account_id FROM (
         SELECT account_id FROM scheduled_operation WHERE status='AGENDADO' AND scheduled_date <= rb_today()
         UNION ALL SELECT child_id FROM bank_family WHERE allowance_next <= rb_today()
-        UNION ALL SELECT payer_id FROM bank_bills WHERE status='ABERTO' AND due_date < rb_today() AND NOT overdue_notified AND payer_id IS NOT NULL
+        UNION ALL SELECT payer_id FROM bank_bills WHERE status='ABERTO' AND accepted AND due_date < rb_today() AND NOT overdue_notified AND payer_id IS NOT NULL
         UNION ALL SELECT account_id FROM bank_savings_state WHERE next_payout <= rb_today()
       ) due JOIN bank_accounts a ON a.id=due.account_id AND a.deleted_at IS NULL ORDER BY due.account_id LIMIT p_limit
     LOOP PERFORM rb_settle(item.account_id); END LOOP;
