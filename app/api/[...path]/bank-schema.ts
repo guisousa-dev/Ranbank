@@ -34,7 +34,6 @@ const TABLES = [
     treasury_id BIGINT NOT NULL REFERENCES bank_accounts(id),
     name VARCHAR(60) NOT NULL,
     code VARCHAR(8) NOT NULL UNIQUE,
-    welcome NUMERIC(19,2) NOT NULL DEFAULT 0,
     rate NUMERIC(6,2) NOT NULL DEFAULT 1.05,
     issued NUMERIC(19,2) NOT NULL DEFAULT 0,
     months INTEGER NOT NULL DEFAULT 0,
@@ -49,6 +48,7 @@ const TABLES = [
     wallet_id BIGINT REFERENCES bank_accounts(id),
     nickname VARCHAR(40) NOT NULL,
     status VARCHAR(16) NOT NULL,
+    funded BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     UNIQUE (class_id, member_id)
   )`,

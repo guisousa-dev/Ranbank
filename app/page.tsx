@@ -632,7 +632,6 @@ export default function Home() {
           <button className={screen === "statement" ? "active" : ""} onClick={() => openBanking("statement")}><BankIcon name="statement" /> Extrato</button>
           {!isChild && <button className={screen === "cards" ? "active" : ""} onClick={() => setScreen("cards")}><BankIcon name="card" /> Carteira</button>}
           <button className={screen === "services" ? "active" : ""} onClick={() => openBanking("bill")}><BankIcon name="pay" /> Pagar e guardar</button>
-          <small>Aprender junto</small>
           <button className={screen === "family" ? "active" : ""} onClick={() => setScreen("family")}><BankIcon name="family" /> {isChild ? "Meu dinheiro" : "Família"}</button>
           <button className={screen === "classes" ? "active" : ""} onClick={() => setScreen("classes")}><BankIcon name="class" /> Turmas</button>
           <small>Proteção</small>

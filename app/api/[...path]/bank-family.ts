@@ -146,11 +146,11 @@ async function updateChild(sql: Sql, child: Row, data: Row) {
   const weekly = data.weekly === undefined ? money(child.weekly) : amountOf(data.weekly);
   const save = data.savePct === undefined ? Number(child.save_pct) : percentOf(data.savePct, 100);
   const donate = data.donatePct === undefined ? Number(child.donate_pct) : percentOf(data.donatePct, 100);
-  const bonus = data.bonusRate === undefined ? null : percentOf(data.bonusRate, 20);
+  const bonus = data.bonusRate === undefined ? null : percentOf(data.bonusRate, 5);
   if (!MODES.includes(mode)) return error("Escolha uma autonomia.", 422);
   if (!perOp || !weekly || perOp > weekly) return error("O limite por compra precisa ser positivo e caber no limite da semana.", 422);
   if (save === null || donate === null || save + donate > 100) return error("Guardar e doar não podem passar de 100% da mesada.", 422);
-  if (data.bonusRate !== undefined && bonus === null) return error("O bônus vai de 0% a 20%.", 422);
+  if (data.bonusRate !== undefined && bonus === null) return error("O bônus vai de 0% a 5%.", 422);
   const steps: Step[] = [[
     `UPDATE bank_family SET mode=$2,per_op=$3::numeric,weekly=$4::numeric,save_pct=$5::int,donate_pct=$6::int,paused=$7::boolean WHERE child_id=$1`,
     [id, mode, perOp, weekly, Math.round(save), Math.round(donate), data.paused === undefined ? Boolean(child.paused) : data.paused === true],
@@ -186,7 +186,7 @@ async function closeChild(sql: Sql, account: Row, child: Row) {
   return json({ message: "Conta encerrada. O saldo voltou para você." });
 }
 
-/** Tira uma pessoa da turma: o que sobrou na carteira volta para o cofre da turma. */
+/** Tira uma pessoa da turma: o que sobrou na carteira volta para o caixa da turma. */
 export function leaveClassSteps(member: Row): Step[] {
   const steps: Step[] = [[`UPDATE bank_class_members SET status='SAIU',nickname='Saiu da turma' WHERE id=$1`, [Number(member.id)]]];
   if (!member.wallet_id) return steps;
@@ -195,7 +195,7 @@ export function leaveClassSteps(member: Row): Step[] {
     ...steps,
     [`SELECT rb_accrue($1::bigint)`, [wallet]],
     [`UPDATE bank_accounts SET balance=balance+savings_balance,savings_balance=0,version=version+1 WHERE id=$1`, [wallet]],
-    [`SELECT CASE WHEN balance>0 THEN rb_transfer(id,$2::bigint,balance,'Saída da turma','Carteira devolvida','Cofre da turma','Saiu da turma') END FROM bank_accounts WHERE id=$1`, [wallet, Number(member.treasury_id)]],
+    [`SELECT CASE WHEN balance>0 THEN rb_transfer(id,$2::bigint,balance,'Saída da turma','Carteira devolvida','Caixa da turma','Saiu da turma') END FROM bank_accounts WHERE id=$1`, [wallet, Number(member.treasury_id)]],
     [`UPDATE bank_bills SET status='CANCELADO' WHERE payer_id=$1 AND status='ABERTO'`, [wallet]],
     [`UPDATE bank_accounts SET active=FALSE,deleted_at=CURRENT_TIMESTAMP,customer_name='Carteira encerrada',version=version+1 WHERE id=$1`, [wallet]],
   ];

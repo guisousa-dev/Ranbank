@@ -259,13 +259,13 @@ test("tarefa paga uma vez só, meta e bônus da família", async () => {
   assert.equal(await lua.balance(), 12.5);
   await lua.ok("PUT", "familia/meta", { name: "Bicicleta", target: 400 });
   await lua.ok("POST", "banking/savings/deposit", { amount: 10, transactionPin: "4444" });
-  await pai.ok("PATCH", `familia/filhos/${lua.id}`, { bonusRate: 10 });
+  await pai.ok("PATCH", `familia/filhos/${lua.id}`, { bonusRate: 5 });
   const before = await total();
   await pai.ok("POST", `familia/filhos/${lua.id}/avancar`, {});
   const me = (await lua.ok("GET", "familia")).me;
-  assert.equal(me.savings, 11.1); // R$ 10 + 1,05% do banco + 10% da família
+  assert.equal(me.savings, 10.6); // R$ 10 + 1,05% do banco + 5% da família
   assert.deepEqual(me.goal, { name: "Bicicleta", target: 400 });
-  assert.equal(await pai.balance(), 186.5);
+  assert.equal(await pai.balance(), 187);
   assert.equal(await total(), before);
 });
 
@@ -285,9 +285,9 @@ test("encerrar a conta da criança devolve o saldo e apaga o apelido", async () 
 test("turma: criança só entra com autorização, e o professor só vê a carteira da turma", async () => {
   const prof = await adult("Paula Prof"); const mae = await adult("Mãe Turma"); const lua = await child(mae); const ana = await adult("Ana Aluna"); const outra = await adult("Ana Alves"); const fora = await adult("De Fora");
   const before = await total();
-  const { id } = await prof.ok("POST", "turmas", { name: "8º ano B", initial: 1000, welcome: 100 });
+  const { id } = await prof.ok("POST", "turmas", { name: "8º ano B", initial: 10000, welcome: 9000 });
   const code = (await prof.ok("GET", `turmas/${id}`)).code;
-  await lua.refused("POST", "turmas", { name: "Minha turma", initial: 10 }, /adulta/, 403);
+  await lua.refused("POST", "turmas", { name: "Minha turma" }, /adulta/, 403);
   await lua.refused("POST", "turmas/entrar", { code: "ZZZZZZ" }, /Não achamos/, 404);
   assert.equal((await lua.call("POST", "turmas/entrar", { code })).status, 202);
   assert.equal((await lua.ok("GET", `turmas/${id}`)).role, "WAITING");
@@ -301,11 +301,18 @@ test("turma: criança só entra com autorização, e o professor só vê a carte
   await outra.ok("POST", "turmas/entrar", { code });
   await fora.refused("GET", `turmas/${id}`, undefined, /não encontrada/, 404);
   const room = await prof.ok("GET", `turmas/${id}`);
-  assert.deepEqual(room.members.map((member) => [member.nickname, member.balance]), [["Ana A.", 100], ["Ana A. 2", 100], ["Lua", 100]]);
-  assert.equal(room.treasury, 700);
+  assert.deepEqual(room.members.map((member) => [member.nickname, member.balance]), [["Ana A.", 50], ["Ana A. 2", 50], ["Lua", 50]]);
+  assert.deepEqual([room.treasury, room.issued], [300, 450]); // R$ 150 por aluno, e o que o professor digitar é ignorado
+  await prof.refused("POST", `turmas/${id}/emitir`, { amount: 10000 }, /desconhecida/, 404);
+  // Sair e voltar não traz verba de novo: o que estava na carteira ficou no caixa.
+  await outra.ok("POST", `turmas/${id}/sair`, {});
+  await outra.ok("POST", "turmas/entrar", { code });
+  assert.equal((await outra.ok("GET", `turmas/${id}`)).balance, 0);
+  const again = await prof.ok("GET", `turmas/${id}`);
+  assert.deepEqual([again.treasury, again.issued], [350, 450]);
   assert.ok(!JSON.stringify(room).includes("accountNumber"));
   const student = await lua.ok("GET", `turmas/${id}`);
-  assert.equal(student.balance, 100);
+  assert.equal(student.balance, 50);
   assert.ok(!JSON.stringify(student).includes("Ana"), "um aluno não vê o outro");
   await lua.refused("POST", `turmas/${id}/emitir`, { amount: 10 }, /desconhecida/, 404);
   assert.equal(await total(), before);
@@ -314,14 +321,14 @@ test("turma: criança só entra com autorização, e o professor só vê a carte
 test("turma: prêmio, cobrança sem negativo, lojinha, boleto, juros e encerramento", async () => {
   const prof = await adult("Paulo Prof"); const ana = await adult("Ana Turma"); const bia = await adult("Bia Turma");
   const before = await total();
-  const { id } = await prof.ok("POST", "turmas", { name: "Turma Z", initial: 500, welcome: 50 });
+  const { id } = await prof.ok("POST", "turmas", { name: "Turma Z" });
   const { code } = await prof.ok("GET", `turmas/${id}`);
   await ana.ok("POST", "turmas/entrar", { code }); await bia.ok("POST", "turmas/entrar", { code });
   let room = await prof.ok("GET", `turmas/${id}`);
   const ids = Object.fromEntries(room.members.map((member) => [member.nickname.slice(0, 3).toLowerCase(), member.id]));
   await prof.ok("POST", `turmas/${id}/premiar`, { memberIds: [ids.ana], amount: 30, reason: "Boa apresentação" });
-  await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [ids.ana, ids.bia], amount: 300, reason: "Demais" }, /Saldo insuficiente/);
-  assert.equal((await prof.ok("GET", `turmas/${id}`)).treasury, 370);
+  await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [ids.ana, ids.bia], amount: 100, reason: "Demais" }, /Saldo insuficiente/);
+  assert.equal((await prof.ok("GET", `turmas/${id}`)).treasury, 170);
   await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [], amount: 1, reason: "nada" }, /pelo menos um/);
   const charged = await prof.ok("POST", `turmas/${id}/cobrar`, { memberIds: [ids.ana, ids.bia], amount: 60, reason: "Atraso combinado" });
   assert.match(charged.message, /1 aluno ficou com boleto/);
@@ -341,10 +348,11 @@ test("turma: prêmio, cobrança sem negativo, lojinha, boleto, juros e encerrame
   assert.equal((await bia.ok("GET", `turmas/${id}`)).items[0].price, 12);
 
   await ana.ok("POST", `turmas/${id}/guardar`, { amount: 20 });
-  await prof.ok("PATCH", `turmas/${id}/taxa`, { rate: 5 });
+  await prof.ok("PATCH", `turmas/${id}/taxa`, { rate: 2 });
+  await prof.refused("PATCH", `turmas/${id}/taxa`, { rate: 20 }, /0% a 2%/);
   await prof.ok("POST", `turmas/${id}/avancar`, {});
   a = await ana.ok("GET", `turmas/${id}`); b = await bia.ok("GET", `turmas/${id}`);
-  assert.equal(a.savings, 21);
+  assert.equal(a.savings, 20.4);
   assert.equal(b.bills[0].lateDays, 23);
   assert.ok((await bia.ok("GET", "notifications")).some((notice) => notice.title === "Boleto vencido"), "o aviso chega na pessoa, não na carteira");
   await bia.refused("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 12 }, /boletos vencidos/);

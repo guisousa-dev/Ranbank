@@ -128,7 +128,7 @@ export async function freeAccountId(sql: Sql): Promise<number> {
 
 export const accountNumberOf = (id: number) => `${String(id).padStart(6, "0")}-${id % 10}`;
 
-/** Passo que abre uma carteira sem senha (cofre da turma ou carteira do aluno). Ninguém entra nela: só o servidor move. */
+/** Passo que abre uma carteira sem senha (caixa da turma ou carteira do aluno). Ninguém entra nela: só o servidor move. */
 export const walletStep = (id: number, name: string): Step => [
   `INSERT INTO bank_accounts(id,customer_name,account_number,balance,savings_balance,savings_goal,card_limit,card_spent,card_blocked,role,created_at,active,version)
    VALUES($1,$2,$3,0,0,0,0,0,TRUE,'WALLET',CURRENT_TIMESTAMP,TRUE,0)`,

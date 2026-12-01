@@ -78,7 +78,7 @@ function GuardianHome({ family, onDone }: { family: Extract<Family, { role: "GUA
       <ul className="bk-checks">
         <li><span aria-hidden="true">✓</span><div><strong>Sem dados da criança</strong><small>Só um apelido e um desenho. Nada de CPF, e-mail, telefone ou foto.</small></div></li>
         <li><span aria-hidden="true">✓</span><div><strong>Você decide a autonomia</strong><small>De “pede tudo” até “usa quase tudo”, conforme a idade.</small></div></li>
-        <li><span aria-hidden="true">✓</span><div><strong>Dinheiro fictício</strong><small>Serve para aprender. O saldo não vale dinheiro de verdade.</small></div></li>
+        <li><span aria-hidden="true">✓</span><div><strong>O dinheiro sai da sua conta</strong><small>Você transfere para a criança, como num banco. Só que tudo é fictício.</small></div></li>
       </ul>
       <button className="bk-btn bk-btn-primary fam-fit" onClick={() => setDialog({ kind: "open" })}>Abrir conta de criança</button>
     </section>
@@ -111,7 +111,7 @@ function GuardianHome({ family, onDone }: { family: Extract<Family, { role: "GUA
       <div className="fam-title"><h2 className="bk-panel-title">{child.nickname}</h2><b className={`bk-pill ${child.paused ? "is-bad" : "is-ok"}`}>{child.paused ? "Conta pausada" : modeTitle(child.mode)}</b></div>
       <Jars child={child} />
       <div className="fam-actions">
-        <button className="bk-mini-btn is-strong" onClick={() => setDialog({ kind: "send", child })}>Enviar dinheiro</button>
+        <button className="bk-mini-btn is-strong" onClick={() => setDialog({ kind: "send", child })}>Transferir</button>
         <button className="bk-mini-btn" onClick={() => setDialog({ kind: "allowance", child })}>Mesada</button>
         <button className="bk-mini-btn" onClick={() => setDialog({ kind: "task", child })}>Nova tarefa</button>
         <button className="bk-mini-btn" onClick={() => setDialog({ kind: "bill", child })}>Mandar boleto</button>
@@ -212,8 +212,8 @@ function ModePick({ value, onChange }: { value: Mode; onChange: (mode: Mode) => 
 
 function SendMoney({ child, onClose, onDone }: SheetProps) {
   const [amount, setAmount] = useState(""); const [message, setMessage] = useState(""); const [pin, setPin] = useState("");
-  return <FormSheet title={`Enviar para ${child.nickname}`} action="Enviar" onClose={onClose} onSubmit={async () => { await onDone((await callBank(`/familia/filhos/${child.id}/enviar`, "POST", { amount: readCents(amount), message, transactionPin: pin })).message ?? ""); }}>
-    <MoneyField label="Valor" value={amount} onChange={setAmount} />
+  return <FormSheet title={`Transferir para ${child.nickname}`} action="Transferir" onClose={onClose} onSubmit={async () => { await onDone((await callBank(`/familia/filhos/${child.id}/enviar`, "POST", { amount: readCents(amount), message, transactionPin: pin })).message ?? ""); }}>
+    <MoneyField label="Valor" value={amount} onChange={setAmount} hint="Sai da sua conta e cai na hora na conta da criança." />
     <label>Recado (opcional)<input value={message} maxLength={60} onChange={(event) => setMessage(event.target.value)} placeholder="Parabéns pela semana!" /></label>
     <PinField value={pin} onChange={setPin} />
   </FormSheet>;
@@ -253,7 +253,7 @@ function Rules({ child, onClose, onDone }: SheetProps) {
       <label className="lab-range"><span>Doar <b>{form.donatePct}%</b></span><input type="range" min={0} max={100 - form.savePct} step={5} value={form.donatePct} onChange={(event) => setForm({ ...form, donatePct: Number(event.target.value) })} /></label>
       <small className="bk-muted">Sobra {spend}% para gastar.</small>
     </div>
-    <label className="lab-range"><span>Seu bônus no cofrinho <b>{form.bonusRate.toLocaleString("pt-BR")}% ao mês</b></span><input type="range" min={0} max={20} step={1} value={form.bonusRate} onChange={(event) => setForm({ ...form, bonusRate: Number(event.target.value) })} /><small>A cada 30 dias, você paga esse tanto sobre o que estiver guardado.</small></label>
+    <label className="lab-range"><span>Seu bônus no cofrinho <b>{form.bonusRate.toLocaleString("pt-BR")}% ao mês</b></span><input type="range" min={0} max={5} step={0.5} value={form.bonusRate} onChange={(event) => setForm({ ...form, bonusRate: Number(event.target.value) })} /><small>A cada 30 dias, você paga esse tanto sobre o que estiver guardado.</small></label>
   </FormSheet>;
 }
 

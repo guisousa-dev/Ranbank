@@ -1,5 +1,7 @@
 /*
- * Economia da turma. O professor é o "Banco Central" de uma turma: cria o dinheiro, premia, cobra e tem uma lojinha.
+ * Economia da turma. O professor cuida do caixa: premia, cobra e tem uma lojinha, mas não cria dinheiro.
+ * Cada aluno traz uma verba fixa na primeira vez que entra; parte vai para a carteira dele, parte para o caixa.
+ * Depois disso o dinheiro só circula entre o caixa e as carteiras.
  * Cada aluno tem uma carteira só daquela turma, separada da conta pessoal. O professor não vê a conta pessoal de ninguém,
  * e um aluno nunca vê a carteira de outro.
  *
@@ -10,7 +12,6 @@
  *   PATCH  turmas/autorizar/{vinculo}         o responsável autoriza ou recusa
  *   GET    turmas/{id}                        painel do professor ou carteira do aluno
  *   DELETE turmas/{id}                        encerra a turma
- *   POST   turmas/{id}/emitir                 cria dinheiro no cofre da turma
  *   POST   turmas/{id}/premiar                paga alunos escolhidos
  *   POST   turmas/{id}/cobrar                 cobra um combinado (sem saldo, vira boleto)
  *   POST   turmas/{id}/boletos                manda boleto para alunos escolhidos
@@ -27,12 +28,16 @@
  *   POST   turmas/{id}/sair                   o aluno sai da turma
  */
 
-import { RuleError, SYSTEM, amountOf, atomically, body, digits, error, freeAccountId, gate, isAdult, json, money, noticeStep, percentOf, reais, textOf, transferStep, walletStep, type Row, type Sql, type Step } from "./bank-core";
+import { SYSTEM, amountOf, atomically, body, digits, error, freeAccountId, gate, isAdult, json, money, noticeStep, percentOf, reais, textOf, transferStep, walletStep, type Row, type Sql, type Step } from "./bank-core";
 import { billStep, billView, billsStep, newBillCode, readBill } from "./bank-bills";
 import { leaveClassSteps } from "./bank-family";
 
 const MAX_CLASSES = 10;
 const MAX_STUDENTS = 60;
+// Verba que cada aluno traz uma única vez. Ninguém digita esses valores.
+const START_WALLET = 50;
+const START_FUND = 100;
+const MAX_RATE = 2;
 const LEVELS = ["GERAL", "FACIL", "MEDIA", "DIFICIL"];
 const DAYS_IN_MONTH = 30;
 // Sem letras e números que se confundem (0/O, 1/I/L).
@@ -88,7 +93,7 @@ async function teacherView(sql: Sql, room: Row) {
   ]);
   const inHands = members.reduce((sum, row) => sum + money(row.balance) + money(row.savings_balance), 0);
   return {
-    role: "TEACHER", id, name: room.name, code: room.code, treasury: money(treasury[0]?.balance), issued: money(room.issued), welcome: money(room.welcome),
+    role: "TEACHER", id, name: room.name, code: room.code, treasury: money(treasury[0]?.balance), issued: money(room.issued), perStudent: { wallet: START_WALLET, fund: START_FUND },
     rate: money(room.rate), months: Number(room.months), inHands: Math.round(inHands * 100) / 100,
     members: members.map((row) => ({ id: Number(row.id), nickname: row.nickname, status: row.status, balance: money(row.balance), savings: money(row.savings_balance), overdue: money(row.overdue), bills: Number(row.bills) })),
     items: items.map(itemView), orders: orders.map(orderView), openBills: { count: Number(bills[0]?.open ?? 0), total: money(bills[0]?.total) },
@@ -117,29 +122,28 @@ async function studentView(sql: Sql, room: Row, member: Row) {
 
 /* Entrar na turma ----------------------------------------------------------- */
 
-/** Abre a carteira do aluno. Se o cofre tiver dinheiro, ele já começa com o valor de boas-vindas. */
+/** Abre a carteira do aluno e, só na primeira vez dele nesta turma, traz a verba. Quem sai e volta começa do zero. */
 async function activate(sql: Sql, memberId: number) {
-  const rows = await sql.query(`SELECT m.*,c.name,c.welcome,c.rate,c.treasury_id,c.teacher_id,a.balance AS treasury FROM bank_class_members m JOIN bank_classes c ON c.id=m.class_id JOIN bank_accounts a ON a.id=c.treasury_id WHERE m.id=$1`, [memberId]);
+  const rows = await sql.query(`SELECT m.*,c.name,c.rate,c.treasury_id,c.teacher_id FROM bank_class_members m JOIN bank_classes c ON c.id=m.class_id WHERE m.id=$1`, [memberId]);
   const member = rows[0] as Row;
   const wallet = await freeAccountId(sql);
   const steps: Step[] = [
     [`SELECT 1 FROM bank_classes WHERE id=$1 FOR UPDATE`, [Number(member.class_id)]],
     [`SELECT rb_require((SELECT COUNT(*) FROM bank_class_members WHERE class_id=$1 AND status='ATIVO') < $2::int, 'Esta turma está cheia.')`, [Number(member.class_id), MAX_STUDENTS]],
     walletStep(wallet, `${member.nickname} · ${member.name}`),
-    gate(`UPDATE bank_class_members SET status='ATIVO',wallet_id=$2 WHERE id=$1 AND status='AGUARDANDO' RETURNING id`, [memberId, wallet], "Este pedido já foi respondido."),
+    gate(`UPDATE bank_class_members SET status='ATIVO',wallet_id=$2,funded=TRUE WHERE id=$1 AND status='AGUARDANDO' RETURNING id`, [memberId, wallet], "Este pedido já foi respondido."),
     [`SELECT rb_accrue($1::bigint)`, [wallet]],
     [`UPDATE bank_savings_state SET monthly_rate=$2::numeric WHERE account_id=$1`, [wallet, money(member.rate)]],
     noticeStep(Number(member.teacher_id), "CLASS", "Entrou na turma", `${member.nickname} entrou em ${member.name}.`),
   ];
-  const welcome = money(member.welcome);
-  const pay = transferStep({ from: Number(member.treasury_id), to: wallet, amount: welcome, outTitle: "Boas-vindas", inTitle: "Boas-vindas", outDetail: member.nickname, inDetail: member.name });
-  if (welcome <= 0 || money(member.treasury) < welcome) { await atomically(sql, steps); return; }
-  try { await atomically(sql, [...steps, pay]); }
-  catch (cause) {
-    // Vários alunos entrando juntos podem esvaziar o cofre: quem chega depois entra sem o valor inicial.
-    if (cause instanceof RuleError && cause.message.startsWith("Saldo insuficiente")) await atomically(sql, steps);
-    else throw cause;
-  }
+  if (member.funded) { await atomically(sql, steps); return; }
+  const treasury = Number(member.treasury_id); const total = START_WALLET + START_FUND;
+  await atomically(sql, [
+    ...steps,
+    [`UPDATE bank_classes SET issued=issued+$2::numeric WHERE id=$1`, [Number(member.class_id), total]],
+    transferStep({ from: SYSTEM.treasury, to: treasury, amount: total, outTitle: "Verba da turma", inTitle: "Verba do aluno", outDetail: member.name, inDetail: member.nickname }),
+    transferStep({ from: treasury, to: wallet, amount: START_WALLET, outTitle: "Boas-vindas", inTitle: "Boas-vindas", outDetail: member.nickname, inDetail: member.name }),
+  ]);
 }
 
 async function joinClass(sql: Sql, account: Row, data: Row) {
@@ -170,16 +174,14 @@ async function joinClass(sql: Sql, account: Row, data: Row) {
 /* Professor ----------------------------------------------------------------- */
 
 async function createClass(sql: Sql, account: Row, data: Row) {
-  const name = textOf(data.name, 60); const initial = amountOf(data.initial); const welcome = amountOf(data.welcome); const me = Number(account.id);
+  const name = textOf(data.name, 60); const me = Number(account.id);
   if (name.length < 3) return error("Dê um nome para a turma.", 422);
-  if (!initial || initial > 100_000) return error("O dinheiro inicial precisa ficar entre R$ 0,01 e R$ 100.000,00.", 422);
   const treasury = await freeAccountId(sql);
   const results = await atomically(sql, [
     [`SELECT 1 FROM bank_accounts WHERE id=$1 FOR UPDATE`, [me]],
     [`SELECT rb_require((SELECT COUNT(*) FROM bank_classes WHERE teacher_id=$1 AND archived_at IS NULL) < $2::int, $3::text)`, [me, MAX_CLASSES, `Você pode ter até ${MAX_CLASSES} turmas abertas.`]],
-    walletStep(treasury, `Cofre · ${name}`),
-    [`INSERT INTO bank_classes(teacher_id,treasury_id,name,code,welcome,issued) VALUES($1,$2,$3,$4,$5::numeric,$6::numeric) RETURNING id`, [me, treasury, name, newCode(), welcome, initial]],
-    transferStep({ from: SYSTEM.treasury, to: treasury, amount: initial, outTitle: "Dinheiro criado", inTitle: "Dinheiro criado", outDetail: name, inDetail: "Começo da turma" }),
+    walletStep(treasury, `Caixa · ${name}`),
+    [`INSERT INTO bank_classes(teacher_id,treasury_id,name,code) VALUES($1,$2,$3,$4) RETURNING id`, [me, treasury, name, newCode()]],
   ]);
   return json({ id: Number(results[3][0].id) }, 201);
 }
@@ -192,16 +194,6 @@ async function chosenMembers(sql: Sql, classId: number, ids: unknown) {
 
 async function teacherAction(sql: Sql, room: Row, action: string, data: Row): Promise<Response | null> {
   const id = Number(room.id); const treasury = Number(room.treasury_id);
-
-  if (action === "emitir") {
-    const amount = amountOf(data.amount);
-    if (!amount || amount > 100_000) return error("Informe um valor de até R$ 100.000,00.", 422);
-    await atomically(sql, [
-      [`UPDATE bank_classes SET issued=issued+$2::numeric WHERE id=$1`, [id, amount]],
-      transferStep({ from: SYSTEM.treasury, to: treasury, amount, outTitle: "Dinheiro criado", inTitle: "Dinheiro criado", outDetail: room.name, inDetail: "Emissão da turma" }),
-    ]);
-    return json({ message: "Dinheiro criado no cofre da turma." });
-  }
 
   if (action === "premiar" || action === "cobrar" || action === "boletos") {
     const members = await chosenMembers(sql, id, data.memberIds);
@@ -373,8 +365,8 @@ export async function handleClasses(sql: Sql, request: Request, path: string, ac
     }
     if (method === "POST" && action && !target) { const done = await teacherAction(sql, room, action, data); if (done) return done; }
     if (method === "PATCH" && action === "taxa") {
-      const rate = percentOf(data.rate, 20);
-      if (rate === null) return error("O juro vai de 0% a 20% por mês.", 422);
+      const rate = percentOf(data.rate, MAX_RATE);
+      if (rate === null) return error(`O juro vai de 0% a ${MAX_RATE}% por mês.`, 422);
       const wallets = await sql.query(`SELECT wallet_id FROM bank_class_members WHERE class_id=$1 AND status='ATIVO' ORDER BY wallet_id`, [Number(room.id)]);
       await atomically(sql, [
         [`UPDATE bank_classes SET rate=$2::numeric WHERE id=$1`, [Number(room.id), rate]],
