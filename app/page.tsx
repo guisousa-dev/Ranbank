@@ -7,12 +7,13 @@ import { saveTheme, savedTheme, switchThemeFrom } from "./theme-switch";
 import { BankIcon } from "./bank/BankIcon";
 import type { BankingTab } from "./BankingSuite";
 import type { InnovationTab } from "./InnovationHub";
-import AuthScreen, { type AuthMode } from "./bank/AuthScreen";
+import AuthScreen, { EMPTY_RECOVERY, type AuthMode, type RecoveryData } from "./bank/AuthScreen";
 import { apiFetch, clearAccountSession } from "./bank/api";
 import { AccountSectionPage, SecuritySectionPage } from "./bank/BankSectionPages";
 import { BkLoading, BkSheet, BkUnavailable } from "./bank/BkSheet";
 import { LabSheet, type LabId } from "./bank/Labs";
 import RaniAssistant, { openRani } from "./RaniAssistant";
+import { DisguisedPiggy, openFictionNotice } from "./FictionNotice";
 import CardCatalog from "./bank/CardCatalog";
 import { ownCardFor, OWN_CARD_NAME } from "./bank/cards";
 import { transactionDescription, type TransactionView } from "./bank/transactionFormatting";
@@ -123,9 +124,10 @@ export default function Home() {
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginProgress, setLoginProgress] = useState("");
   const [loginError, setLoginError] = useState("");
+  const [loginInfo, setLoginInfo] = useState("");
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [signup, setSignup] = useState({ customerName: "", documentId: "", email: "", phoneNumber: "", accessPin: "", transactionPin: "" });
-  const [recovery, setRecovery] = useState({ identification: "", email: "", transactionPin: "", newAccessPin: "" });
+  const [recovery, setRecovery] = useState<RecoveryData>(EMPTY_RECOVERY);
   const [screen, updateScreen] = useState<"dashboard" | "account" | "cards" | "pix" | "statement" | "security" | "lab" | "services" | "family" | "classes">("dashboard");
   const setScreen = (next: typeof screen) => {
     updateScreen(next);
@@ -333,6 +335,7 @@ export default function Home() {
     setLoginLoading(true);
     setLoginProgress("Conectando ao ambiente seguro…");
     setLoginError("");
+    setLoginInfo("");
     try {
       const response = await apiFetch("/auth/login", {
         method: "POST",
@@ -363,6 +366,7 @@ export default function Home() {
     setLoginLoading(true);
     setLoginProgress("Conectando ao ambiente seguro…");
     setLoginError("");
+    setLoginInfo("");
     try {
       const response = await apiFetch("/demo-accounts", {
         method: "POST",
@@ -384,29 +388,56 @@ export default function Home() {
     }
   };
 
-  const recoverPin = async (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  /** Esqueci meu PIN: pede o código por e-mail, confere o código ou usa a senha para movimentar. */
+  const callRecovery = async (path: string, payload: Record<string, string>) => {
+    const response = await apiFetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    const result = await response.json().catch(() => ({ message: "Não foi possível redefinir a senha." }));
+    return { ok: response.ok, status: response.status, message: String(result.message ?? "") };
+  };
+
+  const finishRecovery = (message: string) => {
+    setLoginIdentification(recovery.identification);
+    setRecovery(EMPTY_RECOVERY);
+    setAuthMode("login");
+    setLoginInfo(message);
+  };
+
+  const sendRecoveryCode = async () => {
+    const result = await callRecovery("/auth/recover-pin/email", { identification: recovery.identification });
+    if (result.status === 503) {
+      setRecovery({ ...recovery, method: "pin", codeSent: false });
+      throw new Error(result.message);
+    }
+    if (!result.ok) throw new Error(result.message);
+    setRecovery({ ...recovery, codeSent: true, code: "" });
+    setLoginInfo(result.message);
+  };
+
+  const runRecovery = async (step: () => Promise<void>) => {
     setLoginLoading(true);
     setLoginProgress("Conectando ao ambiente seguro…");
     setLoginError("");
+    setLoginInfo("");
     try {
-      const response = await apiFetch("/auth/recover-pin", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(recovery),
-      });
-      const result = await response.json().catch(() => ({ message: "Não foi possível redefinir a senha." }));
-      if (!response.ok) throw new Error(result.message);
-      setLoginIdentification(recovery.identification);
-      setRecovery({ identification: "", email: "", transactionPin: "", newAccessPin: "" });
-      setAuthMode("login");
-      setLoginError(result.message);
+      await step();
     } catch (error) {
       setLoginError(error instanceof Error ? error.message : "Não foi possível redefinir a senha.");
     } finally {
       setLoginLoading(false);
       setLoginProgress("");
     }
+  };
+
+  const recoverPin = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    void runRecovery(async () => {
+      if (recovery.method === "email" && !recovery.codeSent) return sendRecoveryCode();
+      const result = recovery.method === "email"
+        ? await callRecovery("/auth/recover-pin/code", { identification: recovery.identification, code: recovery.code, newAccessPin: recovery.newAccessPin })
+        : await callRecovery("/auth/recover-pin", { identification: recovery.identification, email: recovery.email, transactionPin: recovery.transactionPin, newAccessPin: recovery.newAccessPin });
+      if (!result.ok) throw new Error(result.message);
+      finishRecovery(result.message);
+    });
   };
 
   const logout = async () => {
@@ -607,8 +638,8 @@ export default function Home() {
       setIdentification={setLoginIdentification} pin={loginPin} setPin={setLoginPin} signup={signup}
       setSignup={setSignup} recovery={recovery} setRecovery={setRecovery} loading={loginLoading}
       progressMessage={loginProgress}
-      error={loginError} clearError={() => setLoginError("")} onLogin={login} onCreate={createDemoAccount}
-      onRecover={recoverPin} appendDigit={appendLoginDigit}/>;
+      error={loginError} info={loginInfo} clearError={() => { setLoginError(""); setLoginInfo(""); }} onLogin={login} onCreate={createDemoAccount}
+      onRecover={recoverPin} onResendCode={() => void runRecovery(sendRecoveryCode)} appendDigit={appendLoginDigit}/>;
   }
 
   const firstName = data.customerName.split(" ")[0];
@@ -648,7 +679,10 @@ export default function Home() {
       <section className="bk-workspace">
         <header className="bk-topbar">
           <button type="button" className="bk-mobile-brand" onClick={() => { setScreen("dashboard"); setUtilityPanel(null); }} aria-label="Voltar ao início do RanBank"><span className="bk-logo"><img src="/ranbank-logo-transparent.png" alt="RanBank" /></span></button>
-          <p className="bk-notice"><b>Projeto educacional.</b> Nenhum valor é real.</p>
+          <button type="button" className="bk-fiction" onClick={openFictionNotice} aria-label="Banco fictício: nenhum valor é real. Saiba mais">
+            <DisguisedPiggy size={36} />
+            <span><strong>Banco fictício</strong><small>Nenhum valor é real</small></span>
+          </button>
           <div className="bk-top-actions">
             <button className="bk-icon-btn" type="button" onClick={() => setBalanceVisible((current) => !current)} aria-label={balanceVisible ? "Esconder valores" : "Mostrar valores"} title={balanceVisible ? "Esconder valores" : "Mostrar valores"}><BankIcon name={balanceVisible ? "eye" : "eyeOff"} /></button>
             <button className="bk-icon-btn" type="button" onClick={toggleBankTheme} aria-label={bankTheme === "dark" ? "Ativar modo claro" : "Ativar modo escuro"} aria-pressed={bankTheme === "dark"} title={bankTheme === "dark" ? "Modo claro" : "Modo escuro"}><BankIcon name={bankTheme === "dark" ? "sun" : "moon"} /></button>

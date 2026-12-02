@@ -177,8 +177,23 @@ body:has(.bk-splash) .rb-noncommercial-seal { display: none; }
   background: color-mix(in srgb, var(--bk-bg) 90%, transparent); backdrop-filter: blur(12px); border-bottom: 1px solid var(--bk-line);
 }
 .bk-mobile-brand { display: none; border: 0; background: none; padding: 0; }
-.bk-notice { font-size: 15px; color: var(--bk-muted); }
-.bk-notice b { color: var(--bk-text); }
+/* Selo "Banco fictício" no topo: sempre visível, abre o aviso completo (FictionNotice.tsx). */
+.bk-fiction {
+  display: inline-flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 16px 4px 8px;
+  border: 2px solid #f08bb2; border-radius: 999px; background: #ffe9f2; color: #0c0e12; text-align: left;
+}
+.bk-fiction:hover { background: #ffd3e4; }
+.bk-fiction span { display: grid; line-height: 1.15; }
+.bk-fiction strong { font-size: 15px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; color: #c0244f; }
+.bk-fiction small { font-size: 13px; color: #3d4350; }
+.bk-fiction .fn-piggy * { animation: none; }
+.bk-fiction .fn-coin { display: none; }
+.bk-auth-stamp {
+  display: inline-block; margin: 0 6px 8px 0; padding: 3px 10px; border: 2px solid #f08bb2; border-radius: 8px;
+  background: #ffe9f2; color: #c0244f; font-size: 13px; font-weight: 800; letter-spacing: .1em; text-transform: uppercase;
+}
+.bk-auth-info { padding: 12px 16px; border-radius: 12px; background: var(--bk-blue-soft); color: var(--bk-text); font-size: 16px; line-height: 1.45; }
+.bk-auth-card .bk-auth-code { text-align: center; font-size: 26px; letter-spacing: .4em; }
 .bk-top-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; }
 .bk-icon-btn { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--bk-line); background: var(--bk-bg); color: var(--bk-text); }
 .bk-icon-btn:hover { background: var(--bk-soft); }
@@ -350,11 +365,10 @@ html[data-bank-theme="dark"] .bk-ran-button { background: var(--bk-blue); }
   .bk-topbar { padding: 0 20px; background: var(--bk-black); border-bottom: 0; color: #fff; }
   .bk-mobile-brand { display: block; }
   .bk-mobile-brand .bk-logo { --h: 40px; }
-  .bk-notice { display: none; }
+  .bk-fiction { min-height: 40px; padding: 3px 12px 3px 6px; }
   .bk-topbar .bk-icon-btn { background: transparent; border-color: rgba(255, 255, 255, 0.2); color: #fff; }
   .bk-topbar .bk-icon-btn i { border-color: var(--bk-black); }
   .bk-topbar .bk-avatar { background: #fff; color: var(--bk-black) !important; }
-  .bk-home::before, .bk-page::before { content: "Projeto educacional · nenhum valor é real"; display: block; margin-bottom: 20px; font-size: 14px; color: var(--bk-muted); }
   .bk-tabbar {
     position: fixed; inset: auto 0 0 0; z-index: 50; display: grid; grid-template-columns: repeat(5, 1fr);
     padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); background: var(--bk-bg); border-top: 1px solid var(--bk-line);
@@ -386,6 +400,11 @@ html[data-bank-theme="dark"] .bk-ran-button { background: var(--bk-blue); }
   .bk-panel { padding: 22px; }
   .bk-fraud { grid-template-columns: 1fr; }
   .bk-auth-card header h2 { font-size: 28px; }
+  .bk-topbar { gap: 8px; padding: 0 12px; }
+  .bk-top-actions { gap: 4px; }
+  .bk-fiction { min-height: 36px; padding: 2px 10px; }
+  .bk-fiction small, .bk-fiction .fn-piggy { display: none; }
+  .bk-fiction strong { font-size: 11px; line-height: 1.1; }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -1012,3 +1031,11 @@ html[data-bank-theme="dark"] .rf-node.is-trigger i { background: rgba(255, 170, 
 .bk-incoming-close { width: 32px; height: 32px; border: 0; border-radius: 50%; background: var(--bk-soft); color: var(--bk-text); font-size: 18px; line-height: 1; cursor: pointer; }
 @keyframes bk-incoming-in { from { opacity: 0; transform: translateY(-16px) scale(.97); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .bk-incoming { animation: none; } }
+
+/* Celulares bem estreitos (320px): o selo "Banco fictício" cabe junto dos botões do topo. */
+@media (max-width: 380px) {
+  .bk-topbar .bk-icon-btn, .bk-topbar .bk-avatar { width: 38px; height: 38px; }
+  .bk-mobile-brand .bk-logo { --h: 34px; }
+  .bk-fiction { padding: 2px 8px; }
+  .bk-fiction strong { font-size: 10px; }
+}
