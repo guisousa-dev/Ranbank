@@ -7,6 +7,7 @@ import { handleBills } from "./bank-bills";
 import { handleClasses } from "./bank-classes";
 import { handleFamily } from "./bank-family";
 import { handlePix } from "./bank-pix";
+import { smtpConfigFromEnv, smtpMailer, type Mail, type SendMail } from "./mailer";
 
 export type { Row, Sql } from "./bank-core";
 
@@ -145,6 +146,96 @@ async function recoverPin(sql: Sql, request: Request) {
   await sql.query(`UPDATE bank_accounts SET access_pin_hash=$2,version=version+1 WHERE id=$1`, [account.id, await hash(String(data.newAccessPin), 10)]);
   await sql.query(`DELETE FROM bank_sessions WHERE account_id=$1`, [account.id]);
   return json({ message: "Senha redefinida. Entre de novo com a nova senha." });
+}
+
+/* Recuperação por e-mail ------------------------------------------------- */
+
+const CODE_MINUTES = 15;
+const CODE_ATTEMPTS = 5;
+const CODE_SENT = `Se os dados estiverem certos, um código de 6 dígitos chega em instantes no e-mail cadastrado. Ele vale por ${CODE_MINUTES} minutos. Não chegou? Olhe o spam ou peça outro daqui a 1 minuto.`;
+const CODE_INVALID = "Código inválido ou vencido. Confira o e-mail ou peça um novo código.";
+/** Mesma busca do login: CPF, número da conta ou e-mail. */
+const MATCHES_LOGIN = `(a.document_id=NULLIF($1,'') OR a.account_number_normalized=NULLIF($1,'') OR LOWER(a.email)=LOWER($2))`;
+
+const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+
+function recoveryMail(to: string, name: string, code: string): Mail {
+  const first = name.trim().split(/\s+/)[0] || "cliente";
+  const subject = `RanBank (banco fictício): seu código é ${code}`;
+  const text = [
+    `Olá, ${first}!`,
+    "",
+    `Seu código para criar uma nova senha de acesso no RanBank é: ${code}`,
+    `Ele vale por ${CODE_MINUTES} minutos e só pode ser usado uma vez.`,
+    "",
+    "Não pediu? É só ignorar este e-mail: sua senha continua a mesma.",
+    "",
+    "O RanBank é um banco fictício, feito para aprender sobre dinheiro na escola. Nenhuma conta ou valor é real.",
+    "Um banco de verdade nunca pede sua senha por e-mail, mensagem ou telefone.",
+  ].join("\n");
+  const html = `<!doctype html><html lang="pt-BR"><body style="margin:0;padding:24px;background:#f4f5f7;font-family:Arial,Helvetica,sans-serif;color:#0c0e12">
+<div style="max-width:480px;margin:0 auto;background:#ffffff;border-radius:16px;padding:28px">
+<p style="margin:0 0 16px;display:inline-block;padding:4px 10px;border:2px solid #c0244f;border-radius:8px;color:#c0244f;font-size:12px;font-weight:bold;letter-spacing:.1em;text-transform:uppercase">Banco fictício</p>
+<h1 style="margin:0 0 12px;font-size:22px">Olá, ${escapeHtml(first)}!</h1>
+<p style="margin:0 0 16px;font-size:16px;line-height:1.5">Seu código para criar uma nova senha de acesso no RanBank:</p>
+<p style="margin:0 0 16px;font-size:36px;font-weight:bold;letter-spacing:.25em;text-align:center;background:#f4f5f7;border-radius:12px;padding:14px 0">${code}</p>
+<p style="margin:0 0 16px;font-size:15px;line-height:1.5;color:#3d4350">Ele vale por ${CODE_MINUTES} minutos e só pode ser usado uma vez. Não pediu? É só ignorar este e-mail: sua senha continua a mesma.</p>
+<p style="margin:0;padding-top:16px;border-top:1px solid #e3e5ea;font-size:13px;line-height:1.5;color:#545b68">O RanBank é um <strong>banco fictício</strong>, feito para aprender sobre dinheiro na escola. Nenhuma conta ou valor é real. Um banco de verdade nunca pede sua senha por e-mail, mensagem ou telefone.</p>
+</div></body></html>`;
+  return { to, subject, text, html };
+}
+
+/** Passo 1: manda um código para o e-mail da conta. A resposta é a mesma exista a conta ou não. */
+async function sendRecoveryCode(sql: Sql, request: Request, sendMail: SendMail | null | undefined) {
+  if (!sendMail) return error("O envio de e-mail ainda não está ligado neste site. Use a senha para movimentar.", 503);
+  const data = await body(request); const identification = String(data.identification ?? "").trim();
+  if (!identification) return error("Informe seu CPF, conta ou e-mail.", 400);
+  await ensureBankSchema(sql);
+  const rows = await sql.query(`SELECT a.* FROM bank_accounts a WHERE a.deleted_at IS NULL AND a.active=TRUE AND a.role<>'SYSTEM' AND ${MATCHES_LOGIN} LIMIT 1`, [digits(identification), identification]);
+  const account = rows[0] as Row | undefined;
+  const email = String(account?.email ?? "").trim();
+  const sent = json({ message: CODE_SENT });
+  if (!account || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return sent;
+  const code = String(crypto.getRandomValues(new Uint32Array(1))[0] % 1_000_000).padStart(6, "0");
+  // Um código novo por minuto, no máximo: evita encher a caixa de alguém de e-mails.
+  const saved = await sql.query(
+    `INSERT INTO bank_pin_resets(account_id,code_hash,attempts,expires_at,created_at) VALUES($1,$2,0,CURRENT_TIMESTAMP + INTERVAL '${CODE_MINUTES} minutes',CURRENT_TIMESTAMP)
+     ON CONFLICT (account_id) DO UPDATE SET code_hash=EXCLUDED.code_hash,attempts=0,expires_at=EXCLUDED.expires_at,created_at=EXCLUDED.created_at
+     WHERE bank_pin_resets.created_at < CURRENT_TIMESTAMP - INTERVAL '1 minute' RETURNING account_id`,
+    [account.id, await sha256(`${account.id}:${code}`)]);
+  if (!saved.length) return sent;
+  try {
+    await sendMail(recoveryMail(email, String(account.customer_name ?? ""), code));
+  } catch (cause) {
+    console.error("[RanBank e-mail]", cause instanceof Error ? cause.message : String(cause));
+    await sql.query(`DELETE FROM bank_pin_resets WHERE account_id=$1`, [account.id]);
+    return error("Não foi possível enviar o e-mail agora. Tente de novo em instantes.", 502);
+  }
+  return sent;
+}
+
+/** Passo 2: confere o código e troca a senha de acesso. Cada código aceita poucas tentativas e vale uma vez. */
+async function confirmRecoveryCode(sql: Sql, request: Request) {
+  const data = await body(request); const identification = String(data.identification ?? "").trim();
+  const code = digits(data.code); const newPin = String(data.newAccessPin ?? "");
+  if (!/^\d{6}$/.test(code)) return error("Digite o código de 6 dígitos que chegou no e-mail.", 400);
+  if (!/^\d{4}$/.test(newPin)) return error("A nova senha deve ter quatro dígitos.", 400);
+  await ensureBankSchema(sql);
+  // Gasta a tentativa antes de conferir: vários palpites ao mesmo tempo não passam do limite.
+  const rows = await sql.query(
+    `UPDATE bank_pin_resets r SET attempts=r.attempts+1 FROM bank_accounts a
+     WHERE r.account_id=a.id AND r.attempts<${CODE_ATTEMPTS} AND r.expires_at>CURRENT_TIMESTAMP AND a.deleted_at IS NULL AND a.active=TRUE AND ${MATCHES_LOGIN}
+     RETURNING r.account_id,r.code_hash`, [digits(identification), identification]);
+  let match: Row | undefined;
+  for (const row of rows as Row[]) if (await sha256(`${row.account_id}:${code}`) === row.code_hash) match = row;
+  if (!match) return error(CODE_INVALID, 401);
+  const used = await sql.query(`DELETE FROM bank_pin_resets WHERE account_id=$1 AND code_hash=$2 RETURNING account_id`, [match.account_id, match.code_hash]);
+  if (!used.length) return error(CODE_INVALID, 401);
+  await atomically(sql, [
+    [`UPDATE bank_accounts SET access_pin_hash=$2,version=version+1 WHERE id=$1`, [match.account_id, await hash(newPin, 10)]],
+    [`DELETE FROM bank_sessions WHERE account_id=$1`, [match.account_id]],
+  ]);
+  return json({ message: "Senha redefinida. Entre com a nova senha." });
 }
 
 /** Confere CPF/conta/e-mail e a senha de acesso. Usado no login do banco e para vincular a conta da Fundação. */
@@ -386,11 +477,13 @@ async function publicSimulation(path: string, request: Request): Promise<Respons
 export async function handleCloudflareApi(request: Request, pathSegments: string[]) {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) return null;
-  return handleBankApi(neon(databaseUrl), request, pathSegments);
+  return handleBankApi(neon(databaseUrl), request, pathSegments, { sendMail: smtpMailer(smtpConfigFromEnv()) });
 }
 
+export type BankApiOptions = { sendMail?: SendMail | null };
+
 /** Recebe o banco de dados pronto: o site usa o Neon, e os testes usam um Postgres na memória. */
-export async function handleBankApi(sql: Sql, request: Request, pathSegments: string[]) {
+export async function handleBankApi(sql: Sql, request: Request, pathSegments: string[], options: BankApiOptions = {}) {
   const path = pathSegments.join("/");
   try {
     if (request.method === "GET" && path === "health") {
@@ -399,6 +492,8 @@ export async function handleBankApi(sql: Sql, request: Request, pathSegments: st
     const foundation = await handleFoundationApi(sql, request, path, checkBankCredentials); if (foundation) return foundation;
     if (request.method === "POST" && path === "auth/login") return login(sql, request);
     if (request.method === "POST" && path === "auth/recover-pin") return recoverPin(sql, request);
+    if (request.method === "POST" && path === "auth/recover-pin/email") return sendRecoveryCode(sql, request, options.sendMail);
+    if (request.method === "POST" && path === "auth/recover-pin/code") return confirmRecoveryCode(sql, request);
     if (request.method === "POST" && path === "demo-accounts") return createDemoAccount(sql, request);
     if (request.method === "POST" && path === "auth/logout") {
       const raw = cookieValue(request); if (raw) await sql.query(`DELETE FROM bank_sessions WHERE token_hash=$1`, [await sha256(raw)]);

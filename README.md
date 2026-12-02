@@ -12,7 +12,8 @@ Aplicação acadêmica que combina uma interface bancária com módulos interati
 ## Recursos principais
 
 - Conta demo criada pelo próprio usuário, login multiusuário por CPF ou conta, sessão persistente e PIN transacional separado.
-- Recuperação do PIN de acesso com e-mail cadastrado e confirmação pelo PIN transacional.
+- Recuperação do PIN de acesso por código enviado ao e-mail cadastrado, ou pelo PIN transacional.
+- Cartão "Banco fictício" no canto da tela também dentro do banco (login e conta), como no site e na Fundação.
 - Administração de contas com listagem, desativação, reativação e remoção lógica com anonimização.
 - Pix entre duas contas com resolução do destinatário, idempotência, liquidação atômica e comprovante.
 - Gerenciamento de chaves Pix por e-mail, CPF, telefone ou chave aleatória.
@@ -143,8 +144,11 @@ Na tela de login também é possível criar uma nova conta educacional. E-mail, 
 são cadastrados automaticamente como chaves Pix, e a conta recebe saldo inicial fictício.
 Os campos de CPF e telefone aplicam a máscara brasileira durante a digitação. Para demonstrar uma
 transferência a partir da conta de apresentação, use `maria@ranbank.demo` como destino.
-O link **Esqueci meu PIN** exige o CPF ou número da conta, o e-mail cadastrado e o PIN
-transacional. A recuperação invalida as sessões anteriores da conta.
+O link **Esqueci meu PIN** manda um código de 6 dígitos para o e-mail cadastrado na conta
+(vale 15 minutos, uma vez só, com até 5 tentativas; no máximo um código por minuto). Sem acesso
+ao e-mail, dá para usar o CPF ou a conta, o e-mail cadastrado e o PIN transacional. As duas
+formas invalidam as sessões anteriores da conta. Rodando `npm run dev:banco`, o código aparece
+no terminal da API em vez de ir por e-mail.
 
 Depois de entrar, use **Gerenciar minhas chaves** na área Pix. Contas administrativas
 também exibem **Gerenciar contas** no Future Lab. A exclusão é lógica: os dados pessoais
@@ -153,6 +157,8 @@ são anonimizados, as sessões e chaves Pix são removidas e o histórico financ
 ## Endpoints evolutivos
 
 - `POST /api/demo-accounts`: cria e autentica uma conta educacional.
+- `POST /api/auth/recover-pin/email`: manda o código de recuperação para o e-mail cadastrado.
+- `POST /api/auth/recover-pin/code`: confere o código e define o novo PIN de acesso.
 - `POST /api/auth/recover-pin`: redefine o PIN de acesso após validar e-mail e PIN transacional.
 - `GET`, `POST` e `DELETE /api/pix/keys`: lista, cria e remove chaves da conta autenticada.
 - `GET /api/pix/recipients/resolve`: confirma o recebedor antes do Pix.
@@ -222,6 +228,39 @@ As duas ficam em Workers & Pages > www > Settings > Variables and Secrets. No Go
 Cloud, o cliente OAuth precisa aceitar a volta em `https://ranbank.com.br/api/auth/google/callback`
 (e em `www.` e `http://localhost:3000`, se usar). As tabelas da Fundação (`foundation_users`
 e `foundation_sessions`) são criadas sozinhas no Neon no primeiro acesso.
+
+### E-mail de recuperação (Esqueci meu PIN)
+
+O código sai por SMTP, de um e-mail educacional (ou qualquer outro). Cadastre no Worker,
+em Workers & Pages > www > Settings > Variables and Secrets:
+
+```text
+SMTP_HOST=smtp.gmail.com          # Google Workspace for Education; Microsoft 365: smtp.office365.com
+SMTP_PORT=465                     # 465 (SSL) ou 587 (STARTTLS, o do Microsoft 365)
+SMTP_USER=professor@escola.edu.br
+SMTP_PASS=<senha de app; cadastre como segredo, nunca no código>
+SMTP_FROM_NAME=RanBank (banco fictício)   # opcional
+SMTP_FROM=                                # opcional, se o remetente for outro endereço
+```
+
+**Recomendado (contas do Senac e de outras escolas):** mandar de um endereço do próprio
+`ranbank.com.br` pelo Resend (gratuito até 100 e-mails por dia). Os códigos continuam chegando
+no e-mail educacional de cada aluno. Crie a conta em resend.com, adicione o domínio
+`ranbank.com.br` (a configuração automática com a Cloudflare cria os registros DNS), gere uma
+API key e cadastre:
+
+```text
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=465
+SMTP_USER=resend
+SMTP_PASS=<API key do Resend>
+SMTP_FROM=nao-responda@ranbank.com.br
+```
+
+No Google, a senha de app é criada em Conta do Google > Segurança > Senhas de app (precisa da
+verificação em duas etapas ligada; em algumas escolas, o administrador precisa liberar). No
+Microsoft 365, o administrador precisa permitir "SMTP autenticado" para a caixa usada. Sem
+essas variáveis, o site continua funcionando e a tela de recuperação oferece o PIN transacional.
 
 O backend contém um `Dockerfile` pronto para serviços compatíveis com contêineres Java.
 Na publicação recomendada, o frontend usa `/api` e encaminha as chamadas para a URL HTTPS

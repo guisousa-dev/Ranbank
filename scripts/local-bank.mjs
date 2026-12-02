@@ -7,7 +7,8 @@ import { createServer } from "node:http";
 import { createLocalDb } from "./local-db.mjs";
 
 const PORT = Number(process.env.PORT ?? 8080);
-const { handle } = await createLocalDb();
+// Sem servidor de e-mail aqui: o código de "Esqueci meu PIN" aparece neste terminal.
+const { handle } = await createLocalDb({ onMail: (mail) => console.log(`\n[e-mail para ${mail.to}] ${mail.subject}\n`) });
 
 createServer(async (incoming, outgoing) => {
   const url = new URL(incoming.url, `http://localhost:${PORT}`);

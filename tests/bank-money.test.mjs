@@ -405,3 +405,46 @@ test("administração não remove quem cuida de crianças, nem enxerga contas de
   assert.ok(accounts.every((account) => account.role === "CUSTOMER" || account.role === "ADMIN"));
   await admin.refused("DELETE", `admin/accounts/${mae.id}`, undefined, /cuida de crianças/, 409);
 });
+
+test("Esqueci meu PIN: o código chega por e-mail, vale uma vez e aceita poucas tentativas", async () => {
+  const ana = await adult("Ana Costa");
+  const mails = () => local.outbox.filter((mail) => mail.to === ana.email);
+  const codeOf = (mail) => /\b(\d{6})\b/.exec(mail.text)[1];
+  const visitor = new Person();
+  const reply = await visitor.ok("POST", "auth/recover-pin/email", { identification: ana.email });
+  assert.equal(mails().length, 1);
+  assert.match(mails()[0].text, /banco fictício/);
+  assert.match(mails()[0].text, /Olá, Ana!/);
+  // Conta que não existe: a mesma resposta, e nenhum e-mail sai.
+  const sentBefore = local.outbox.length;
+  assert.deepEqual(await visitor.ok("POST", "auth/recover-pin/email", { identification: "ninguem@exemplo.test" }), reply);
+  assert.equal(local.outbox.length, sentBefore);
+  // Pedir de novo em menos de um minuto não manda outro e-mail.
+  await visitor.ok("POST", "auth/recover-pin/email", { identification: ana.email });
+  assert.equal(mails().length, 1);
+
+  const code = codeOf(mails()[0]);
+  const wrong = code === "000000" ? "111111" : "000000";
+  await visitor.refused("POST", "auth/recover-pin/code", { identification: ana.email, code, newAccessPin: "12" }, /quatro dígitos/, 400);
+  await visitor.refused("POST", "auth/recover-pin/code", { identification: ana.email, code: wrong, newAccessPin: "5555" }, /inválido/, 401);
+  await visitor.ok("POST", "auth/recover-pin/code", { identification: ana.email, code, newAccessPin: "5555" });
+  await ana.refused("GET", "dashboard", undefined, /Entre/, 401);
+  await visitor.ok("POST", "auth/login", { identification: ana.email, pin: "5555" });
+  await new Person().refused("POST", "auth/recover-pin/code", { identification: ana.email, code, newAccessPin: "6666" }, /inválido/, 401);
+
+  // Depois de 5 palpites errados, nem o código certo serve mais.
+  await visitor.ok("POST", "auth/recover-pin/email", { identification: ana.email });
+  const second = codeOf(mails()[1]);
+  const miss = second === "000000" ? "111111" : "000000";
+  for (let index = 0; index < 5; index++) await visitor.refused("POST", "auth/recover-pin/code", { identification: ana.email, code: miss, newAccessPin: "6666" }, /inválido/, 401);
+  await visitor.refused("POST", "auth/recover-pin/code", { identification: ana.email, code: second, newAccessPin: "6666" }, /inválido/, 401);
+  await new Person().ok("POST", "auth/login", { identification: ana.email, pin: "5555" });
+});
+
+test("sem servidor de e-mail configurado, o site pede para usar a senha para movimentar", async () => {
+  const { handleBankApi } = await import("../app/api/[...path]/cloudflare-backend.ts");
+  const request = new Request("https://ranbank.test/api/auth/recover-pin/email", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ identification: "12345678909" }) });
+  const response = await handleBankApi(local.sql, request, ["auth", "recover-pin", "email"]);
+  assert.equal(response.status, 503);
+  assert.match((await response.json()).message, /senha para movimentar/);
+});

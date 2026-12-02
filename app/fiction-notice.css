@@ -109,3 +109,9 @@ body:has(.rs-cookie) .fn-card { display: none; }
 html.is-theme-switching::view-transition-old(root),
 html.is-theme-switching::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
 html.is-theme-switching::view-transition-new(root) { z-index: 2; }
+
+/* No banco: o card fica ao lado do menu lateral, e no celular acima da barra de abas. */
+.bk-shell .fn-card { left: 284px; }
+@media (max-width: 1024px) {
+  .bk-shell .fn-card { left: 12px; bottom: calc(88px + env(safe-area-inset-bottom)); }
+}

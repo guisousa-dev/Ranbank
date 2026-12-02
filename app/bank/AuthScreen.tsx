@@ -1,12 +1,14 @@
 "use client";
 /* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages -- The local brand image is reused by the installable banking shell; the link back to the public site should reload the page. */
 
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { formatBrazilianPhone, formatCpf, formatLoginIdentification, normalizeEmailInput } from "./inputMasks";
 
 export type AuthMode = "login" | "create" | "recover";
 export type SignupData = { customerName: string; documentId: string; email: string; phoneNumber: string; accessPin: string; transactionPin: string };
-export type RecoveryData = { identification: string; email: string; transactionPin: string; newAccessPin: string };
+/** "email": código mandado para o e-mail cadastrado. "pin": confirma com a senha para movimentar. */
+export type RecoveryData = { method: "email" | "pin"; codeSent: boolean; identification: string; email: string; code: string; transactionPin: string; newAccessPin: string };
+export const EMPTY_RECOVERY: RecoveryData = { method: "email", codeSent: false, identification: "", email: "", code: "", transactionPin: "", newAccessPin: "" };
 
 type Props = {
   mode: AuthMode;
@@ -22,21 +24,34 @@ type Props = {
   loading: boolean;
   progressMessage: string;
   error: string;
+  info: string;
   clearError: () => void;
   onLogin: (event: FormEvent<HTMLFormElement>) => void;
   onCreate: (event: FormEvent<HTMLFormElement>) => void;
   onRecover: (event: FormEvent<HTMLFormElement>) => void;
+  onResendCode: () => void;
+  /** Cartão "Banco fictício" no canto da tela (o mesmo do site e da Fundação). */
+  fictionCard?: ReactNode;
   appendDigit: (digit: string) => void;
 };
 
 export default function AuthScreen(props: Props) {
   const submit = props.mode === "login" ? props.onLogin : props.mode === "create" ? props.onCreate : props.onRecover;
   const title = props.mode === "login" ? "Acesse sua conta" : props.mode === "create" ? "Crie sua conta de teste" : "Recupere seu acesso";
+  const recovery = props.recovery;
+  const byEmail = recovery.method === "email";
   const description = props.mode === "login"
     ? "Use seu CPF, número da conta ou e-mail."
     : props.mode === "create"
       ? "Use dados inventados. Esta conta existe só para testar o RanBank."
-      : "Confirme seus dados e a senha para movimentar para criar uma nova senha de acesso.";
+      : !byEmail
+        ? "Confirme seus dados e a senha para movimentar para criar uma nova senha de acesso."
+        : recovery.codeSent
+          ? "Digite o código de 6 dígitos que chegou no seu e-mail e escolha a nova senha."
+          : "Vamos mandar um código para o e-mail cadastrado na sua conta.";
+  const submitLabel = props.mode === "login" ? "Entrar com PIN" : props.mode === "create" ? "Criar e acessar conta" : byEmail && !recovery.codeSent ? "Enviar código por e-mail" : "Definir nova senha";
+  const setRecovery = (changes: Partial<RecoveryData>) => props.setRecovery({ ...recovery, ...changes });
+  const switchMethod = (method: RecoveryData["method"]) => { setRecovery({ method, codeSent: false, code: "" }); props.clearError(); };
 
   const changeMode = (mode: AuthMode) => {
     props.setMode(mode);
@@ -77,16 +92,26 @@ export default function AuthScreen(props: Props) {
           <label>Senha para movimentar (4 dígitos)<input type="password" value={props.signup.transactionPin} onChange={(event) => props.setSignup({ ...props.signup, transactionPin: event.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" minLength={4} maxLength={4} required/><small>Use uma senha diferente da de acesso.</small></label>
         </div>}
         {props.mode === "recover" && <div className="bk-auth-fields">
-          <label>CPF, conta ou e-mail<input value={props.recovery.identification} onChange={(event) => props.setRecovery({ ...props.recovery, identification: formatLoginIdentification(event.target.value) })} autoCapitalize="none" spellCheck={false} maxLength={254} required/></label>
-          <label>E-mail cadastrado<input type="email" value={props.recovery.email} onChange={(event) => props.setRecovery({ ...props.recovery, email: normalizeEmailInput(event.target.value) })} autoComplete="email" autoCapitalize="none" spellCheck={false} required/></label>
-          <label>Senha para movimentar (4 dígitos)<input type="password" value={props.recovery.transactionPin} onChange={(event) => props.setRecovery({ ...props.recovery, transactionPin: event.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" minLength={4} maxLength={4} required/></label>
-          <label>Nova senha de acesso<input type="password" value={props.recovery.newAccessPin} onChange={(event) => props.setRecovery({ ...props.recovery, newAccessPin: event.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" minLength={4} maxLength={4} required/></label>
+          <label>CPF, conta ou e-mail<input value={recovery.identification} onChange={(event) => setRecovery({ identification: formatLoginIdentification(event.target.value), codeSent: false })} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} required/></label>
+          {byEmail && recovery.codeSent && <>
+            <label>Código do e-mail (6 dígitos)<input className="bk-auth-code" value={recovery.code} onChange={(event) => setRecovery({ code: event.target.value.replace(/\D/g, "").slice(0, 6) })} autoComplete="one-time-code" inputMode="numeric" minLength={6} maxLength={6} placeholder="000000" required/></label>
+            <label>Nova senha de acesso<input type="password" value={recovery.newAccessPin} onChange={(event) => setRecovery({ newAccessPin: event.target.value.replace(/\D/g, "").slice(0, 4) })} autoComplete="new-password" inputMode="numeric" minLength={4} maxLength={4} required/></label>
+          </>}
+          {!byEmail && <>
+            <label>E-mail cadastrado<input type="email" value={recovery.email} onChange={(event) => setRecovery({ email: normalizeEmailInput(event.target.value) })} autoComplete="email" autoCapitalize="none" spellCheck={false} required/></label>
+            <label>Senha para movimentar (4 dígitos)<input type="password" value={recovery.transactionPin} onChange={(event) => setRecovery({ transactionPin: event.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" minLength={4} maxLength={4} required/></label>
+            <label>Nova senha de acesso<input type="password" value={recovery.newAccessPin} onChange={(event) => setRecovery({ newAccessPin: event.target.value.replace(/\D/g, "").slice(0, 4) })} autoComplete="new-password" inputMode="numeric" minLength={4} maxLength={4} required/></label>
+          </>}
         </div>}
+        {props.info && !props.error && <p className="bk-auth-info" role="status">{props.info}</p>}
         {props.error && <p className="bk-error" role="alert">{props.error}</p>}
-        <button className="bk-btn bk-btn-primary login-submit" disabled={props.loading || (props.mode === "login" && props.pin.length !== 4)}>{props.loading ? "Entrando…" : props.mode === "login" ? "Entrar com PIN" : props.mode === "create" ? "Criar e acessar conta" : "Definir nova senha"}</button>
+        <button className="bk-btn bk-btn-primary login-submit" disabled={props.loading || (props.mode === "login" && props.pin.length !== 4)}>{props.loading ? (props.mode === "recover" ? "Aguarde…" : "Entrando…") : submitLabel}</button>
         {props.loading && props.progressMessage && <p className="bk-muted bk-auth-progress" role="status">{props.progressMessage}</p>}
+        {props.mode === "recover" && byEmail && recovery.codeSent && <button className="bk-auth-link" type="button" disabled={props.loading} onClick={props.onResendCode}>Não chegou? Mandar outro código</button>}
+        {props.mode === "recover" && <button className="bk-auth-link" type="button" onClick={() => switchMethod(byEmail ? "pin" : "email")}>{byEmail ? "Sem acesso ao e-mail? Use a senha para movimentar" : "Receber um código por e-mail"}</button>}
         {props.mode === "login" && <><button className="bk-auth-link" type="button" onClick={() => changeMode("recover")}>Esqueci meu PIN</button><p className="bk-auth-soon biometric-login">Biometria indisponível nesta versão de demonstração.</p></>}
       </form>
     </section>
+    {props.fictionCard}
   </main>;
 }

@@ -7,7 +7,7 @@
 import { SYSTEM, type Sql, type Step } from "./bank-core";
 
 /** Aumente ao mudar qualquer coisa abaixo. Os passos precisam poder rodar de novo sem estragar nada. */
-const VERSION = 1;
+const VERSION = 2;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS bank_schema_version (id SMALLINT PRIMARY KEY, version INTEGER NOT NULL)`,
@@ -18,6 +18,14 @@ const TABLES = [
          (${SYSTEM.companies},'Empresas de exemplo','SIS-2',0,0,0,0,0,TRUE,'SYSTEM',CURRENT_TIMESTAMP,TRUE,0),
          (${SYSTEM.donations},'Doações de exemplo','SIS-3',0,0,0,0,0,TRUE,'SYSTEM',CURRENT_TIMESTAMP,TRUE,0)
    ON CONFLICT (id) DO NOTHING`,
+  // Código de 6 dígitos mandado por e-mail para criar uma nova senha de acesso. Só o resumo (hash) fica guardado.
+  `CREATE TABLE IF NOT EXISTS bank_pin_resets (
+    account_id BIGINT PRIMARY KEY REFERENCES bank_accounts(id) ON DELETE CASCADE,
+    code_hash VARCHAR(64) NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    expires_at TIMESTAMPTZ NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`,
   `CREATE TABLE IF NOT EXISTS bank_savings_state (
     account_id BIGINT PRIMARY KEY REFERENCES bank_accounts(id) ON DELETE CASCADE,
     accrued NUMERIC(19,8) NOT NULL DEFAULT 0,
