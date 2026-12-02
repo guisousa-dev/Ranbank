@@ -243,6 +243,20 @@ SMTP_FROM_NAME=RanBank (banco fictício)   # opcional
 SMTP_FROM=                                # opcional, se o remetente for outro endereço
 ```
 
+**Recomendado (contas do Senac e de outras escolas):** mandar de um endereço do próprio
+`ranbank.com.br` pelo Resend (gratuito até 100 e-mails por dia). Os códigos continuam chegando
+no e-mail educacional de cada aluno. Crie a conta em resend.com, adicione o domínio
+`ranbank.com.br` (a configuração automática com a Cloudflare cria os registros DNS), gere uma
+API key e cadastre:
+
+```text
+SMTP_HOST=smtp.resend.com
+SMTP_PORT=465
+SMTP_USER=resend
+SMTP_PASS=<API key do Resend>
+SMTP_FROM=nao-responda@ranbank.com.br
+```
+
 No Google, a senha de app é criada em Conta do Google > Segurança > Senhas de app (precisa da
 verificação em duas etapas ligada; em algumas escolas, o administrador precisa liberar). No
 Microsoft 365, o administrador precisa permitir "SMTP autenticado" para a caixa usada. Sem
