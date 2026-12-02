@@ -13,7 +13,7 @@ import { AccountSectionPage, SecuritySectionPage } from "./bank/BankSectionPages
 import { BkLoading, BkSheet, BkUnavailable } from "./bank/BkSheet";
 import { LabSheet, type LabId } from "./bank/Labs";
 import RaniAssistant, { openRani } from "./RaniAssistant";
-import { DisguisedPiggy, openFictionNotice } from "./FictionNotice";
+import { FictionCard } from "./FictionNotice";
 import CardCatalog from "./bank/CardCatalog";
 import { ownCardFor, OWN_CARD_NAME } from "./bank/cards";
 import { transactionDescription, type TransactionView } from "./bank/transactionFormatting";
@@ -639,7 +639,8 @@ export default function Home() {
       setSignup={setSignup} recovery={recovery} setRecovery={setRecovery} loading={loginLoading}
       progressMessage={loginProgress}
       error={loginError} info={loginInfo} clearError={() => { setLoginError(""); setLoginInfo(""); }} onLogin={login} onCreate={createDemoAccount}
-      onRecover={recoverPin} onResendCode={() => void runRecovery(sendRecoveryCode)} appendDigit={appendLoginDigit}/>;
+      onRecover={recoverPin} onResendCode={() => void runRecovery(sendRecoveryCode)} appendDigit={appendLoginDigit}
+      fictionCard={pathname.startsWith("/banco") && <FictionCard />}/>;
   }
 
   const firstName = data.customerName.split(" ")[0];
@@ -679,10 +680,7 @@ export default function Home() {
       <section className="bk-workspace">
         <header className="bk-topbar">
           <button type="button" className="bk-mobile-brand" onClick={() => { setScreen("dashboard"); setUtilityPanel(null); }} aria-label="Voltar ao início do RanBank"><span className="bk-logo"><img src="/ranbank-logo-transparent.png" alt="RanBank" /></span></button>
-          <button type="button" className="bk-fiction" onClick={openFictionNotice} aria-label="Banco fictício: nenhum valor é real. Saiba mais">
-            <DisguisedPiggy size={36} />
-            <span><strong>Banco fictício</strong><small>Nenhum valor é real</small></span>
-          </button>
+          <p className="bk-notice"><b>Projeto educacional.</b> Nenhum valor é real.</p>
           <div className="bk-top-actions">
             <button className="bk-icon-btn" type="button" onClick={() => setBalanceVisible((current) => !current)} aria-label={balanceVisible ? "Esconder valores" : "Mostrar valores"} title={balanceVisible ? "Esconder valores" : "Mostrar valores"}><BankIcon name={balanceVisible ? "eye" : "eyeOff"} /></button>
             <button className="bk-icon-btn" type="button" onClick={toggleBankTheme} aria-label={bankTheme === "dark" ? "Ativar modo claro" : "Ativar modo escuro"} aria-pressed={bankTheme === "dark"} title={bankTheme === "dark" ? "Modo claro" : "Modo escuro"}><BankIcon name={bankTheme === "dark" ? "sun" : "moon"} /></button>
@@ -983,6 +981,7 @@ export default function Home() {
       {innovationOpen && <Suspense fallback={null}><InnovationHub open initialTab={innovationTab} onClose={() => setInnovationOpen(false)} /></Suspense>}
       {accountManagementOpen && <Suspense fallback={null}><AccountManagementModal open onClose={() => setAccountManagementOpen(false)} /></Suspense>}
       {pixKeysOpen && <Suspense fallback={null}><PixKeysModal open randomOnly={isChild} onClose={() => setPixKeysOpen(false)} /></Suspense>}
+      {pathname.startsWith("/banco") && <FictionCard />}
     </main>
   );
 }

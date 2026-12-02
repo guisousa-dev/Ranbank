@@ -1,7 +1,7 @@
 "use client";
 /* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages -- The local brand image is reused by the installable banking shell; the link back to the public site should reload the page. */
 
-import type { FormEvent } from "react";
+import type { FormEvent, ReactNode } from "react";
 import { formatBrazilianPhone, formatCpf, formatLoginIdentification, normalizeEmailInput } from "./inputMasks";
 
 export type AuthMode = "login" | "create" | "recover";
@@ -30,6 +30,8 @@ type Props = {
   onCreate: (event: FormEvent<HTMLFormElement>) => void;
   onRecover: (event: FormEvent<HTMLFormElement>) => void;
   onResendCode: () => void;
+  /** Cartão "Banco fictício" no canto da tela (o mesmo do site e da Fundação). */
+  fictionCard?: ReactNode;
   appendDigit: (digit: string) => void;
 };
 
@@ -69,7 +71,7 @@ export default function AuthScreen(props: Props) {
           <li><b>✓</b>Confirmação de quem recebe o Pix</li>
         </ul>
       </div>
-      <p className="bk-auth-notice"><span className="bk-auth-stamp">Banco fictício</span> Um banco de mentirinha para aprender a cuidar do dinheiro. Contas e valores não são reais: nunca use a senha ou o cartão de um banco de verdade.</p>
+      <p className="bk-auth-notice"><strong>Projeto educacional.</strong> Contas e valores fictícios. Nunca use dados reais.</p>
     </section>
     <section className="bk-auth-panel">
       <form className="bk-auth-card" onSubmit={submit}>
@@ -110,5 +112,6 @@ export default function AuthScreen(props: Props) {
         {props.mode === "login" && <><button className="bk-auth-link" type="button" onClick={() => changeMode("recover")}>Esqueci meu PIN</button><p className="bk-auth-soon biometric-login">Biometria indisponível nesta versão de demonstração.</p></>}
       </form>
     </section>
+    {props.fictionCard}
   </main>;
 }

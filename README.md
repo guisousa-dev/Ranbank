@@ -13,7 +13,7 @@ Aplicação acadêmica que combina uma interface bancária com módulos interati
 
 - Conta demo criada pelo próprio usuário, login multiusuário por CPF ou conta, sessão persistente e PIN transacional separado.
 - Recuperação do PIN de acesso por código enviado ao e-mail cadastrado, ou pelo PIN transacional.
-- Selo "Banco fictício" sempre visível no banco, que reabre o aviso completo.
+- Cartão "Banco fictício" no canto da tela também dentro do banco (login e conta), como no site e na Fundação.
 - Administração de contas com listagem, desativação, reativação e remoção lógica com anonimização.
 - Pix entre duas contas com resolução do destinatário, idempotência, liquidação atômica e comprovante.
 - Gerenciamento de chaves Pix por e-mail, CPF, telefone ou chave aleatória.
