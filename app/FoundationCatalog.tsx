@@ -839,7 +839,7 @@ function LessonView({ course, start, progress, studentName, onSave, onNavigate, 
                           {lesson.activity.answer && (
                             <details>
                               <summary>Ver resposta</summary>
-                              <p>{lesson.activity.answer}</p>
+                              {Array.isArray(lesson.activity.answer) ? <ul>{lesson.activity.answer.map((item) => <li key={item}>{item}</li>)}</ul> : <p>{lesson.activity.answer}</p>}
                             </details>
                           )}
                         </section>

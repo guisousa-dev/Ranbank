@@ -462,19 +462,27 @@ test("Foundation lessons follow one standard and open over the catalog", async (
   assert.match(notebook, /localStorage\.setItem\(storageKey\(courseId\)/);
   assert.match(notebookCss, /html\[data-site-theme="light"\] \.fc-lesson\.nb-desk \{/);
   assert.match(notebookCss, /prefers-reduced-motion: reduce/);
-  // Educação financeira: 5 módulos de 3 aulas, cada um com quiz de 10 perguntas, e a prova final com pelo menos 2 perguntas por módulo.
+  // Educação financeira (enxuta): 11 aulas, quiz curto por módulo, as ferramentas do próprio curso e nenhum "separar em dois grupos".
+  // A prova tem pelo menos 2 perguntas por módulo, e cada referência aponta para um tópico que existe na aula citada.
   const finance = Object.values(await import(new URL("../app/foundation-content/educacao-financeira.ts", import.meta.url).href))[0];
-  assert.deepEqual(finance.modules.map((module) => module.lessons.length), [3, 3, 3, 3, 3]);
-  assert.ok(finance.modules.every((item) => item.quiz), "todo módulo tem quiz");
+  assert.deepEqual(finance.modules.map((module) => module.lessons.length), [2, 2, 3, 2, 2]);
+  const financeLessons = finance.modules.flatMap((module) => module.lessons);
   for (let index = 0; index < finance.modules.length; index++) assert.ok(finance.quiz.filter((question) => question.module === index).length >= 2, `prova: módulo ${index + 1}`);
-  for (const question of finance.quiz) assert.ok(question.options.length === 4 && question.ref.startsWith("Aula "), question.question);
+  for (const question of finance.quiz) {
+    const [, number, topic] = question.ref.match(/^Aula (\d+) · (.+)$/) ?? [];
+    assert.ok(question.options.length === 4 && financeLessons[number - 1]?.sections.some((section) => section.title === topic), `${question.ref}: ${question.question}`);
+  }
   for (const part of finance.modules.filter((item) => item.quiz)) {
-    assert.equal(part.quiz.questions.length, 10, part.title);
+    assert.ok(part.quiz.questions.length >= 5 && part.quiz.questions.length <= 6, part.title);
+    assert.ok(part.quiz.sticker.min < part.quiz.questions.length, part.title);
     for (const question of part.quiz.questions) assert.ok(question.answer < question.options.length && question.options.length === 4, question.question);
   }
   const financeText = await readFile(new URL("../app/foundation-content/educacao-financeira.ts", import.meta.url), "utf8");
   assert.doesNotMatch(financeText, /\b\d+ min\b|\d horas · /, "sem promessa de tempo escrita à mão");
-  for (const tool of ["diagnostico-financeiro", "gasto-formiga", "prioridades", "simulacao-lia"]) assert.match(financeText, new RegExp(`tool: "${tool}"`), tool);
+  assert.doesNotMatch(financeText, /sort: \{/, "sem interação de dois grupos no curso de finanças");
+  for (const tool of ["diagnostico-financeiro", "gasto-formiga", "prioridades", "simulacao-lia", "orcamento", "parcelas", "comparador", "juros-compostos"]) assert.match(financeText, new RegExp(`tool: "${tool}"`), tool);
+  const financeStickers = new Set(finance.stickers.map((sticker) => sticker.id));
+  for (const [, id] of financeText.matchAll(/sticker: \{ id: "([a-z0-9-]+)"/g)) assert.ok(financeStickers.has(id), `figurinha ${id}`);
   // Primeiros socorros: 4 módulos com quiz, prova com todos os módulos e as figurinhas que as aulas dão existem na capa.
   const firstAid = Object.values(await import(new URL("../app/foundation-content/primeiros-socorros.ts", import.meta.url).href))[0];
   assert.deepEqual(firstAid.modules.map((module) => module.lessons.length), [2, 2, 3, 4]);
