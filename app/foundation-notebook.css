@@ -522,6 +522,7 @@ html[data-site-theme="light"] .nb-page .fc-box.is-atencao { --box: #9a6408; }
 .nb-activity summary { display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 999px; box-shadow: inset 0 0 0 1.5px var(--nb-card-line); font-weight: 700; cursor: pointer; }
 .nb-activity summary:hover { box-shadow: inset 0 0 0 1.5px var(--nb-accent); }
 .nb-activity details p { margin-top: 10px; }
+.nb-activity details ul { display: grid; gap: 8px; margin-top: 10px; padding-left: 20px; list-style: disc; }
 .nb-activity .nb-muted { margin-top: 10px; font-size: 14px; }
 .nb-recap li { font-family: var(--font-hand), "Segoe Print", cursive; font-size: 25px; color: var(--nb-text); }
 .nb-quiz > p { color: var(--nb-muted); }
