@@ -126,7 +126,7 @@ export default function Home() {
   const [loginError, setLoginError] = useState("");
   const [loginInfo, setLoginInfo] = useState("");
   const [authMode, setAuthMode] = useState<AuthMode>("login");
-  const [signup, setSignup] = useState({ customerName: "", documentId: "", email: "", phoneNumber: "", accessPin: "", transactionPin: "" });
+  const [signup, setSignup] = useState({ customerName: "", documentId: "", email: "", phoneNumber: "", accessPin: "", transactionPin: "", teacherCode: "" });
   const [recovery, setRecovery] = useState<RecoveryData>(EMPTY_RECOVERY);
   const [screen, updateScreen] = useState<"dashboard" | "account" | "cards" | "pix" | "statement" | "security" | "lab" | "services" | "family" | "classes">("dashboard");
   const setScreen = (next: typeof screen) => {
@@ -375,7 +375,7 @@ export default function Home() {
       });
       const result = await response.json().catch(() => ({ message: "Não foi possível criar a conta." }));
       if (!response.ok) throw new Error(result.message);
-      setSignup({ customerName: "", documentId: "", email: "", phoneNumber: "", accessPin: "", transactionPin: "" });
+      setSignup({ customerName: "", documentId: "", email: "", phoneNumber: "", accessPin: "", transactionPin: "", teacherCode: "" });
       setNotifications([]);
       setAuthUser({ customerName: result.customerName, accountNumber: result.accountNumber });
       setAuthStatus("authenticated");

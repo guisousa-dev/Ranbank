@@ -1,19 +1,21 @@
 /*
- * Economia da turma. O professor cuida do caixa: premia, cobra e tem uma lojinha, mas não cria dinheiro.
- * Cada aluno traz uma verba fixa na primeira vez que entra; parte vai para a carteira dele, parte para o caixa.
- * Depois disso o dinheiro só circula entre o caixa e as carteiras.
- * Cada aluno tem uma carteira só daquela turma, separada da conta pessoal. O professor não vê a conta pessoal de ninguém,
- * e um aluno nunca vê a carteira de outro.
+ * Economia da turma. O professor cuida do caixa: premia, cobra e tem uma lojinha.
+ * O caixa nasce com uma verba fixa (CLASS_START) e não cresce quando alguém entra: o dinheiro só circula.
+ * A carteira do aluno é a própria conta dele: o saldo da conta é o saldo da turma, e o aluno fica numa turma por vez.
+ * Ao sair ou quando a turma acaba, o dinheiro continua na conta do aluno. Um aluno nunca vê a carteira de outro.
+ * Só cria turma quem tem o código de professor (CODIGO_PROFESSOR), quando ele está configurado.
  *
  * Rotas (todas em /api, com sessão do banco):
  *   GET    turmas                             turmas que a pessoa ensina, estuda ou precisa autorizar
  *   POST   turmas                             cria uma turma
  *   POST   turmas/entrar                      entra com o código (criança espera o responsável autorizar)
+ *   POST   turmas/professor                   libera "Criar turma" com o código de professor
  *   PATCH  turmas/autorizar/{vinculo}         o responsável autoriza ou recusa
  *   GET    turmas/{id}                        painel do professor ou carteira do aluno
  *   DELETE turmas/{id}                        encerra a turma
  *   POST   turmas/{id}/premiar                paga alunos escolhidos
  *   POST   turmas/{id}/boletos                manda boleto para alunos escolhidos
+ *   DELETE turmas/{id}/boletos/{boleto}       apaga um boleto da turma que ainda não foi pago
  *   POST   turmas/{id}/itens                  põe um item na lojinha
  *   PATCH  turmas/{id}/itens/{item}           muda preço ou esconde
  *   PATCH  turmas/{id}/compras/{compra}       entrega ou devolve o dinheiro
@@ -26,20 +28,24 @@
  */
 
 import { SYSTEM, amountOf, atomically, body, digits, error, freeAccountId, gate, isAdult, json, money, noticeStep, reais, textOf, transferStep, walletStep, type Row, type Sql, type Step } from "./bank-core";
-import { billStep, billView, billsStep, readBill } from "./bank-bills";
+
+/** Pode criar turma: adulto e, se o site tiver código de professor, quem já digitou o código. */
+export const canTeach = (account: Row, teacherCode: string | null) => isAdult(account) && (!teacherCode || Boolean(account.can_teach));
+import { billStep, billView, billsStep, classBillsStep, readBill } from "./bank-bills";
 import { leaveClassSteps } from "./bank-family";
 
 const MAX_CLASSES = 10;
 const MAX_STUDENTS = 60;
-// Verba que cada aluno traz uma única vez. Ninguém digita esses valores.
-const START_WALLET = 50;
-const START_FUND = 100;
+// Verba que o caixa recebe uma vez, quando a turma é criada. Ninguém digita esse valor.
+export const CLASS_START = 2000;
 // GERAL é um privilégio; os outros são dica de questão, no máximo uma por aluno em cada prova.
 const LEVELS = ["GERAL", "FACIL", "MEDIA", "DIFICIL"];
 const DAYS_IN_MONTH = 30;
 // Sem letras e números que se confundem (0/O, 1/I/L).
 const CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
 
+/** Compara o código de professor sem diferenciar maiúsculas e espaços. */
+export const sameCode = (typed: unknown, expected: string) => String(typed ?? "").trim().toUpperCase() === expected.trim().toUpperCase();
 const newCode = () => [...crypto.getRandomValues(new Uint8Array(6))].map((byte) => CODE_CHARS[byte % CODE_CHARS.length]).join("");
 /** "Davi Alves Lima" aparece na turma como "Davi L.". */
 const shortName = (account: Row) => {
@@ -52,7 +58,7 @@ const orderView = (row: Row) => ({ id: Number(row.id), title: row.title, price: 
 
 /* Telas -------------------------------------------------------------------- */
 
-async function listView(sql: Sql, account: Row) {
+async function listView(sql: Sql, account: Row, teacherCode: string | null) {
   const me = Number(account.id);
   const [teaching, attending, consent] = await atomically(sql, [
     [`SELECT c.*,a.balance,(SELECT COUNT(*) FROM bank_class_members m WHERE m.class_id=c.id AND m.status='ATIVO') AS students,
@@ -66,7 +72,8 @@ async function listView(sql: Sql, account: Row) {
       WHERE f.guardian_id=$1 AND m.status IN ('ATIVO','AGUARDANDO') AND c.archived_at IS NULL ORDER BY m.status DESC,m.id`, [me]],
   ]);
   return {
-    canTeach: isAdult(account),
+    canTeach: canTeach(account, teacherCode),
+    needsTeacherCode: isAdult(account) && !canTeach(account, teacherCode),
     teaching: teaching.map((row) => ({ id: Number(row.id), name: row.name, code: row.code, treasury: money(row.balance), students: Number(row.students), pending: Number(row.pending) })),
     attending: attending.map((row) => ({ id: Number(row.id), name: row.name, teacher: String(row.teacher).split(" ")[0], status: row.status, balance: money(row.balance) })),
     children: consent.map((row) => ({ memberId: Number(row.id), child: row.nickname, name: row.name, teacher: row.teacher, status: row.status, balance: money(row.balance), savings: money(row.savings_balance) })),
@@ -77,24 +84,27 @@ async function teacherView(sql: Sql, room: Row) {
   const id = Number(room.id);
   const wallets = await sql.query(`SELECT wallet_id FROM bank_class_members WHERE class_id=$1 AND status='ATIVO'`, [id]);
   if (wallets.length) await atomically(sql, wallets.map((row): Step => [`SELECT rb_settle($1::bigint)`, [Number(row.wallet_id)]]));
-  const [treasury, members, items, orders, bills, transactions] = await atomically(sql, [
+  const [treasury, members, items, orders, bills, transactions, openBills] = await atomically(sql, [
     [`SELECT balance FROM bank_accounts WHERE id=$1`, [Number(room.treasury_id)]],
     // Ordem alfabética de propósito: o painel não é um ranking.
-    [`SELECT m.id,m.nickname,m.status,a.balance,a.savings_balance,COALESCE(rb_overdue(m.wallet_id),0) AS overdue,
+    [`SELECT m.id,m.wallet_id,m.nickname,m.status,a.balance,a.savings_balance,COALESCE(rb_overdue(m.wallet_id),0) AS overdue,
       (SELECT COUNT(*) FROM bank_bills b WHERE b.payer_id=m.wallet_id AND b.status='ABERTO') AS bills
       FROM bank_class_members m LEFT JOIN bank_accounts a ON a.id=m.wallet_id WHERE m.class_id=$1 AND m.status IN ('ATIVO','AGUARDANDO') ORDER BY lower(m.nickname),m.id`, [id]],
     [`SELECT i.*,(SELECT COUNT(*) FROM bank_class_orders o WHERE o.item_id=i.id AND o.status<>'ESTORNADO') AS bought FROM bank_class_items i WHERE i.class_id=$1 ORDER BY i.active DESC,i.id`, [id]],
     [`SELECT o.*,m.nickname FROM bank_class_orders o JOIN bank_class_members m ON m.id=o.member_id WHERE o.class_id=$1 ORDER BY (o.status='PAGO') DESC,o.id DESC LIMIT 40`, [id]],
     [`SELECT COUNT(*) AS open,COALESCE(SUM(amount),0) AS total FROM bank_bills WHERE class_id=$1 AND status='ABERTO'`, [id]],
     [`SELECT * FROM bank_transactions WHERE account_id=$1 ORDER BY occurred_at DESC NULLS LAST,id DESC LIMIT 20`, [Number(room.treasury_id)]],
+    classBillsStep(id),
   ]);
   const inHands = members.reduce((sum, row) => sum + money(row.balance) + money(row.savings_balance), 0);
   return {
-    role: "TEACHER", id, name: room.name, code: room.code, treasury: money(treasury[0]?.balance), issued: money(room.issued), perStudent: { wallet: START_WALLET, fund: START_FUND },
+    role: "TEACHER", id, name: room.name, code: room.code, treasury: money(treasury[0]?.balance), issued: money(room.issued),
     rate: money(room.rate), months: Number(room.months), inHands: Math.round(inHands * 100) / 100,
     members: members.map((row) => ({ id: Number(row.id), nickname: row.nickname, status: row.status, balance: money(row.balance), savings: money(row.savings_balance), overdue: money(row.overdue), bills: Number(row.bills) })),
     items: items.map(itemView), orders: orders.map(orderView), openBills: { count: Number(bills[0]?.open ?? 0), total: money(bills[0]?.total) },
     transactions: transactions.map(transactionView),
+    // Na turma aparece o apelido, nunca o nome da conta.
+    bills: openBills.map((row) => ({ ...billView(row), payer: members.find((member) => Number(member.wallet_id) === Number(row.payer_id))?.nickname ?? "Aluno" })),
   };
 }
 
@@ -113,33 +123,28 @@ async function studentView(sql: Sql, room: Row, member: Row) {
   return {
     role: "STUDENT", id, name: room.name, nickname: member.nickname, rate: money(room.rate), months: Number(room.months),
     balance: money(a.balance), savings: money(a.savings_balance), accrued: Math.floor(money(a.accrued) * 100) / 100, totalYield: money(a.total_yield), nextPayout: a.payout, overdue: money(a.overdue),
-    items: items.map(itemView), orders: orders.map(orderView), bills: bills.map(billView), transactions: transactions.map(transactionView),
+    items: items.map(itemView), orders: orders.map(orderView), bills: bills.filter((row) => Number(row.class_id) === id).map(billView), transactions: transactions.map(transactionView),
   };
 }
 
 /* Entrar na turma ----------------------------------------------------------- */
 
-/** Abre a carteira do aluno e, só na primeira vez dele nesta turma, traz a verba. Quem sai e volta começa do zero. */
+const ONE_CLASS = "Você já está em uma turma. Saia dela para entrar em outra.";
+
+/** Põe o aluno na turma. A carteira é a própria conta dele: nada de dinheiro novo, nada de conta separada. */
 async function activate(sql: Sql, memberId: number) {
-  const rows = await sql.query(`SELECT m.*,c.name,c.rate,c.treasury_id,c.teacher_id FROM bank_class_members m JOIN bank_classes c ON c.id=m.class_id WHERE m.id=$1`, [memberId]);
+  const rows = await sql.query(`SELECT m.*,c.name,c.rate,c.teacher_id FROM bank_class_members m JOIN bank_classes c ON c.id=m.class_id WHERE m.id=$1`, [memberId]);
   const member = rows[0] as Row;
-  const wallet = await freeAccountId(sql);
-  const steps: Step[] = [
+  const account = Number(member.member_id);
+  await atomically(sql, [
+    [`SELECT 1 FROM bank_accounts WHERE id=$1 FOR UPDATE`, [account]],
     [`SELECT 1 FROM bank_classes WHERE id=$1 FOR UPDATE`, [Number(member.class_id)]],
     [`SELECT rb_require((SELECT COUNT(*) FROM bank_class_members WHERE class_id=$1 AND status='ATIVO') < $2::int, 'Esta turma está cheia.')`, [Number(member.class_id), MAX_STUDENTS]],
-    walletStep(wallet, `${member.nickname} · ${member.name}`),
-    gate(`UPDATE bank_class_members SET status='ATIVO',wallet_id=$2,funded=TRUE WHERE id=$1 AND status='AGUARDANDO' RETURNING id`, [memberId, wallet], "Este pedido já foi respondido."),
-    [`SELECT rb_accrue($1::bigint)`, [wallet]],
-    [`UPDATE bank_savings_state SET monthly_rate=$2::numeric WHERE account_id=$1`, [wallet, money(member.rate)]],
+    [`SELECT rb_require(NOT EXISTS (SELECT 1 FROM bank_class_members m JOIN bank_classes c ON c.id=m.class_id WHERE m.member_id=$1 AND m.id<>$2 AND m.status='ATIVO' AND c.archived_at IS NULL), $3::text)`, [account, memberId, ONE_CLASS]],
+    gate(`UPDATE bank_class_members SET status='ATIVO',wallet_id=member_id,funded=TRUE WHERE id=$1 AND status='AGUARDANDO' RETURNING id`, [memberId], "Este pedido já foi respondido."),
+    [`SELECT rb_accrue($1::bigint)`, [account]],
+    [`UPDATE bank_savings_state SET monthly_rate=$2::numeric WHERE account_id=$1`, [account, money(member.rate)]],
     noticeStep(Number(member.teacher_id), "CLASS", "Entrou na turma", `${member.nickname} entrou em ${member.name}.`),
-  ];
-  if (member.funded) { await atomically(sql, steps); return; }
-  const treasury = Number(member.treasury_id); const total = START_WALLET + START_FUND;
-  await atomically(sql, [
-    ...steps,
-    [`UPDATE bank_classes SET issued=issued+$2::numeric WHERE id=$1`, [Number(member.class_id), total]],
-    transferStep({ from: SYSTEM.treasury, to: treasury, amount: total, outTitle: "Verba da turma", inTitle: "Verba do aluno", outDetail: member.name, inDetail: member.nickname }),
-    transferStep({ from: treasury, to: wallet, amount: START_WALLET, outTitle: "Boas-vindas", inTitle: "Boas-vindas", outDetail: member.nickname, inDetail: member.name }),
   ]);
 }
 
@@ -149,6 +154,9 @@ async function joinClass(sql: Sql, account: Row, data: Row) {
   const room = rows[0] as Row | undefined;
   if (!room) return error("Não achamos uma turma com esse código.", 404);
   if (Number(room.teacher_id) === me) return error("Você é quem ensina nesta turma.", 422);
+  const busy = await sql.query(`SELECT m.class_id FROM bank_class_members m JOIN bank_classes c ON c.id=m.class_id WHERE m.member_id=$1 AND m.status IN ('ATIVO','AGUARDANDO') AND c.archived_at IS NULL`, [me]);
+  if (busy.some((row) => Number(row.class_id) === Number(room.id))) return error("Você já entrou nesta turma.", 422);
+  if (busy.length) return error(ONE_CLASS, 422);
   const child = account.role === "CHILD";
   const family = child ? (await sql.query(`SELECT guardian_id,nickname FROM bank_family WHERE child_id=$1`, [me]))[0] as Row : null;
   // Dois nomes iguais na mesma turma ganham um número, para o professor não confundir.
@@ -178,7 +186,8 @@ async function createClass(sql: Sql, account: Row, data: Row) {
     [`SELECT 1 FROM bank_accounts WHERE id=$1 FOR UPDATE`, [me]],
     [`SELECT rb_require((SELECT COUNT(*) FROM bank_classes WHERE teacher_id=$1 AND archived_at IS NULL) < $2::int, $3::text)`, [me, MAX_CLASSES, `Você pode ter até ${MAX_CLASSES} turmas abertas.`]],
     walletStep(treasury, `Caixa · ${name}`),
-    [`INSERT INTO bank_classes(teacher_id,treasury_id,name,code) VALUES($1,$2,$3,$4) RETURNING id`, [me, treasury, name, newCode()]],
+    [`INSERT INTO bank_classes(teacher_id,treasury_id,name,code,issued) VALUES($1,$2,$3,$4,$5::numeric) RETURNING id`, [me, treasury, name, newCode(), CLASS_START]],
+    transferStep({ from: SYSTEM.treasury, to: treasury, amount: CLASS_START, outTitle: "Verba da turma", inTitle: "Verba da turma", outDetail: name, inDetail: "RanBank" }),
   ]);
   return json({ id: Number(results[3][0].id) }, 201);
 }
@@ -300,17 +309,25 @@ async function studentAction(sql: Sql, room: Row, member: Row, action: string, d
 
 /* Rotas --------------------------------------------------------------------- */
 
-export async function handleClasses(sql: Sql, request: Request, path: string, account: Row): Promise<Response | null> {
+export async function handleClasses(sql: Sql, request: Request, path: string, account: Row, teacherCode: string | null = null): Promise<Response | null> {
   if (path !== "turmas" && !path.startsWith("turmas/")) return null;
   const method = request.method.toUpperCase();
   const me = Number(account.id);
 
-  if (method === "GET" && path === "turmas") return json(await listView(sql, account));
+  if (method === "GET" && path === "turmas") return json(await listView(sql, account, teacherCode));
   const data = method === "GET" ? {} : await body(request);
 
   if (method === "POST" && path === "turmas") {
     if (!isAdult(account)) return error("Só uma pessoa adulta pode criar uma turma.", 403);
+    if (!canTeach(account, teacherCode)) return error("Para criar turma, digite o código de professor.", 403);
     return createClass(sql, account, data);
+  }
+  if (method === "POST" && path === "turmas/professor") {
+    if (!isAdult(account)) return error("Só uma pessoa adulta pode criar uma turma.", 403);
+    if (!teacherCode) return json({ message: "Você já pode criar turmas." });
+    if (!sameCode(data.code, teacherCode)) return error("Código de professor inválido.", 422);
+    await sql.query(`UPDATE bank_accounts SET can_teach=TRUE WHERE id=$1`, [me]);
+    return json({ message: "Pronto! Agora você pode criar turmas." });
   }
   if (method === "POST" && path === "turmas/entrar") return joinClass(sql, account, data);
 
@@ -357,6 +374,10 @@ export async function handleClasses(sql: Sql, request: Request, path: string, ac
       return json({ message: "Item atualizado." });
     }
     if (method === "PATCH" && action === "compras" && target) return decideOrder(sql, room, Number(target), String(data.action ?? ""));
+    if (method === "DELETE" && action === "boletos" && target) {
+      await atomically(sql, [gate(`UPDATE bank_bills SET status='CANCELADO' WHERE id=$1 AND class_id=$2 AND status='ABERTO' RETURNING id`, [Number(target), Number(room.id)], "Este boleto já foi pago ou apagado.")]);
+      return json({ message: "Boleto apagado." });
+    }
     if (method === "DELETE" && action === "alunos" && target) {
       const rows = await sql.query(`SELECT * FROM bank_class_members WHERE id=$1 AND class_id=$2 AND status<>'SAIU'`, [Number(target), Number(room.id)]);
       if (!rows[0]) return error("Aluno não encontrado.", 404);

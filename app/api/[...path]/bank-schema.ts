@@ -7,7 +7,7 @@
 import { SYSTEM, type Sql, type Step } from "./bank-core";
 
 /** Aumente ao mudar qualquer coisa abaixo. Os passos precisam poder rodar de novo sem estragar nada. */
-const VERSION = 2;
+const VERSION = 3;
 
 const TABLES = [
   `CREATE TABLE IF NOT EXISTS bank_schema_version (id SMALLINT PRIMARY KEY, version INTEGER NOT NULL)`,
@@ -425,11 +425,40 @@ const FUNCTIONS = [
   END $fn$`,
 ];
 
-let ready: Promise<void> | null = null;
+/** Ajustes de dados que rodam depois das funções. Também precisam poder rodar de novo. */
+const DATA = [
+  // Quem pode criar turma: quem digitou o código de professor (no cadastro ou depois).
+  `ALTER TABLE bank_accounts ADD COLUMN IF NOT EXISTS can_teach BOOLEAN NOT NULL DEFAULT FALSE`,
+  // Boleto apagado por quem emitiu: some da lista dele, mas o registro fica.
+  `ALTER TABLE bank_bills ADD COLUMN IF NOT EXISTS issuer_hidden BOOLEAN NOT NULL DEFAULT FALSE`,
+  `UPDATE bank_accounts SET can_teach=TRUE WHERE NOT can_teach AND (role='ADMIN' OR id IN (SELECT teacher_id FROM bank_classes))`,
+  // A carteira da turma passou a ser a própria conta do aluno: o que estava na carteira separada vai para a conta.
+  `DO $m$ DECLARE r RECORD; BEGIN
+    FOR r IN SELECT m.id,m.member_id,m.wallet_id FROM bank_class_members m
+      JOIN bank_accounts a ON a.id=m.member_id AND a.active AND a.deleted_at IS NULL
+      JOIN bank_accounts w ON w.id=m.wallet_id AND w.role='WALLET'
+      WHERE m.wallet_id<>m.member_id ORDER BY m.id LOOP
+      IF EXISTS (SELECT 1 FROM bank_accounts WHERE id=r.wallet_id AND active AND deleted_at IS NULL) THEN
+        PERFORM rb_accrue(r.wallet_id);
+        UPDATE bank_accounts SET balance=balance+savings_balance,savings_balance=0,version=version+1 WHERE id=r.wallet_id;
+        PERFORM rb_transfer(r.wallet_id,r.member_id,balance,'Carteira unida à conta','Carteira da turma','Conta pessoal','Saldo da carteira da turma')
+          FROM bank_accounts WHERE id=r.wallet_id AND balance>0;
+        UPDATE bank_bills SET payer_id=r.member_id WHERE payer_id=r.wallet_id;
+        UPDATE bank_accounts SET active=FALSE,deleted_at=CURRENT_TIMESTAMP,customer_name='Carteira encerrada',version=version+1 WHERE id=r.wallet_id;
+      END IF;
+      UPDATE bank_class_members SET wallet_id=r.member_id WHERE id=r.id;
+    END LOOP;
+  END $m$`,
+];
+
+// Um preparo por banco de dados (o site usa um; os testes podem abrir vários).
+const ready = new WeakMap<Sql, Promise<void>>();
 
 /** Cria ou atualiza as tabelas e funções uma vez. Duas visitas ao mesmo tempo esperam a vez. */
 export function ensureBankSchema(sql: Sql) {
-  ready ??= (async () => {
+  const known = ready.get(sql);
+  if (known) return known;
+  const job = (async () => {
     const exists = await sql.query(`SELECT to_regclass('bank_schema_version') IS NOT NULL AS ok`);
     if (exists[0]?.ok) {
       const rows = await sql.query(`SELECT version FROM bank_schema_version WHERE id=1`);
@@ -437,10 +466,11 @@ export function ensureBankSchema(sql: Sql) {
     }
     const steps: Step[] = [
       [`SELECT pg_advisory_xact_lock(734201)`],
-      ...[...TABLES, ...FUNCTIONS].map((text): Step => [text]),
+      ...[...TABLES, ...FUNCTIONS, ...DATA].map((text): Step => [text]),
       [`INSERT INTO bank_schema_version(id,version) VALUES(1,$1::int) ON CONFLICT (id) DO UPDATE SET version=EXCLUDED.version`, [VERSION]],
     ];
     await sql.transaction(steps.map(([text, params]) => sql.query(text, params ?? [])));
-  })().catch((cause) => { ready = null; throw cause; });
-  return ready;
+  })().catch((cause) => { ready.delete(sql); throw cause; });
+  ready.set(sql, job);
+  return job;
 }

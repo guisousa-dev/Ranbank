@@ -190,6 +190,13 @@ export function leaveClassSteps(member: Row): Step[] {
   const steps: Step[] = [[`UPDATE bank_class_members SET status='SAIU',nickname='Saiu da turma' WHERE id=$1`, [Number(member.id)]]];
   if (!member.wallet_id) return steps;
   const wallet = Number(member.wallet_id);
+  // Carteira é a própria conta: o dinheiro fica com o aluno. Só os boletos abertos da turma deixam de valer.
+  if (wallet === Number(member.member_id)) return [
+    ...steps,
+    [`UPDATE bank_bills SET status='CANCELADO' WHERE payer_id=$1 AND class_id=$2 AND status='ABERTO'`, [wallet, Number(member.class_id)]],
+    [`SELECT rb_accrue($1::bigint)`, [wallet]],
+    [`UPDATE bank_savings_state SET monthly_rate=1.05 WHERE account_id=$1`, [wallet]],
+  ];
   return [
     ...steps,
     [`SELECT rb_accrue($1::bigint)`, [wallet]],

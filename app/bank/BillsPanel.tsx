@@ -67,7 +67,7 @@ export default function BillsPanel({ onPaid }: { onPaid: (receipt: Receipt | nul
         </section>
         {data.canIssue && <section className="bk-panel">
           <div className="fam-title"><h2 className="bk-panel-title">Emitidos por você</h2><button className="bk-mini-btn is-strong" onClick={() => setIssuing(true)}>Emitir boleto</button></div>
-          {data.issued.length ? <ul className="bk-rows">{data.issued.map((bill) => <li key={bill.id}><div><strong>{bill.description}</strong><small>{brl(bill.total)} · {bill.payer ?? "Quem tiver o código"}</small><code className="bill-code">{bill.code}</code><span><BillStatus bill={bill} /></span></div>{bill.status === "ABERTO" && <button className="bk-mini-btn" onClick={() => act(`/banking/bills/${bill.id}/cancel`, "PATCH", "Boleto cancelado.")}>Cancelar</button>}</li>)}</ul> : <p className="bk-muted">Emita um boleto e o valor cai na sua conta quando alguém pagar.</p>}
+          {data.issued.length ? <ul className="bk-rows">{data.issued.map((bill) => <li key={bill.id}><div><strong>{bill.description}</strong><small>{brl(bill.total)} · {bill.payer ?? "Quem tiver o código"}</small><code className="bill-code">{bill.code}</code><span><BillStatus bill={bill} /></span></div>{bill.status !== "PAGO" && <button className="bk-mini-btn" onClick={() => { if (window.confirm(`Apagar "${bill.description}"?${bill.status === "ABERTO" ? " Quem ia pagar não vai mais conseguir." : ""}`)) void act(`/banking/bills/${bill.id}`, "DELETE", "Boleto apagado."); }}>Apagar</button>}</li>)}</ul> : <p className="bk-muted">Emita um boleto e o valor cai na sua conta quando alguém pagar.</p>}
         </section>}
       </div>
     </>}

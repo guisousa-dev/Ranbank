@@ -10,6 +10,7 @@
  *   PATCH banking/bills/{id}/accept     aceita um boleto recebido: só então ele pode virar dívida
  *   PATCH banking/bills/{id}/refuse     recusa um boleto recebido
  *   PATCH banking/bills/{id}/cancel     cancela um boleto que a própria conta emitiu
+ *   DELETE banking/bills/{id}           apaga um boleto emitido que não foi pago (aberto é cancelado antes)
  *
  * O código começa com 000, que não é de nenhum banco: não dá para pagar fora daqui.
  */
@@ -45,6 +46,9 @@ export function billView(row: Row) {
 }
 
 /** Boletos abertos e pagos há pouco de uma conta. */
+/** Boletos abertos de uma turma, para o professor. */
+export const classBillsStep = (classId: number): Step => [`${BILL} WHERE b.class_id=$1 AND b.status='ABERTO' ORDER BY b.due_date,b.id LIMIT 100`, [classId]];
+
 export const billsStep = (payerId: number): Step => [
   `${BILL} WHERE b.payer_id=$1 AND (b.status='ABERTO' OR b.paid_at > CURRENT_TIMESTAMP - INTERVAL '30 days') ORDER BY b.status, b.due_date, b.id LIMIT 60`, [payerId],
 ];
@@ -79,7 +83,7 @@ export async function handleBills(sql: Sql, request: Request, path: string, acco
   if (method === "GET" && path === "banking/bills") {
     const [toPay, issued, overdue] = await atomically(sql, [
       billsStep(me),
-      [`${BILL} WHERE b.issuer_id=$1 AND b.class_id IS NULL ORDER BY b.created_at DESC LIMIT 40`, [me]],
+      [`${BILL} WHERE b.issuer_id=$1 AND b.class_id IS NULL AND NOT b.issuer_hidden ORDER BY b.created_at DESC LIMIT 40`, [me]],
       [`SELECT rb_overdue($1::bigint) AS total`, [me]],
     ]);
     return json({ toPay: toPay.map(billView), issued: issued.map(billView), overdue: money(overdue[0]?.total), canIssue: isAdult(account) });
@@ -161,6 +165,18 @@ export async function handleBills(sql: Sql, request: Request, path: string, acco
   if (method === "PATCH" && cancel) {
     await atomically(sql, [gate(`UPDATE bank_bills SET status='CANCELADO' WHERE id=$1 AND issuer_id=$2 AND status='ABERTO' AND class_id IS NULL RETURNING id`, [Number(cancel[1]), me], "Este boleto não pode ser cancelado.")]);
     return json({ message: "Boleto cancelado." });
+  }
+
+  const remove = /^banking\/bills\/(\d{1,15})$/.exec(path);
+  if (method === "DELETE" && remove) {
+    const rows = await sql.query(`SELECT status,payer_id,accepted,description FROM bank_bills WHERE id=$1 AND issuer_id=$2 AND class_id IS NULL AND NOT issuer_hidden`, [Number(remove[1]), me]);
+    const bill = rows[0] as Row | undefined;
+    if (!bill) return error("Boleto não encontrado.", 404);
+    if (bill.status === "PAGO") return error("Boleto pago não pode ser apagado: ele fica no histórico.", 422);
+    const steps: Step[] = [gate(`UPDATE bank_bills SET status=CASE WHEN status='ABERTO' THEN 'CANCELADO' ELSE status END,issuer_hidden=TRUE WHERE id=$1 AND issuer_id=$2 AND status<>'PAGO' AND NOT issuer_hidden RETURNING id`, [Number(remove[1]), me], "Este boleto já foi pago ou apagado.")];
+    if (bill.status === "ABERTO" && bill.payer_id) steps.push(noticeStep(Number(bill.payer_id), "BILL", "Boleto cancelado", `${account.customer_name} apagou "${bill.description}". Não precisa pagar.`));
+    await atomically(sql, steps);
+    return json({ message: "Boleto apagado." });
   }
 
   return null;
