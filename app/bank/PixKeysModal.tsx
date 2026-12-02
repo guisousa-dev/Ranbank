@@ -6,13 +6,13 @@ import { BkSheet } from "./BkSheet";
 import { formatBrazilianPhone, formatCpf, normalizeEmailInput } from "./inputMasks";
 
 type PixKey = { id: number; type: "EMAIL" | "CPF" | "PHONE" | "RANDOM"; value: string; createdAt: string };
-type Props = { open: boolean; onClose: () => void };
+type Props = { open: boolean; onClose: () => void; randomOnly?: boolean };
 
 const labels = { EMAIL: "E-mail", CPF: "CPF", PHONE: "Telefone", RANDOM: "Aleatória" };
 
-export default function PixKeysModal({ open, onClose }: Props) {
+export default function PixKeysModal({ open, onClose, randomOnly = false }: Props) {
   const [keys, setKeys] = useState<PixKey[]>([]);
-  const [type, setType] = useState<PixKey["type"]>("EMAIL");
+  const [type, setType] = useState<PixKey["type"]>(randomOnly ? "RANDOM" : "EMAIL");
   const [value, setValue] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -55,7 +55,7 @@ export default function PixKeysModal({ open, onClose }: Props) {
     <ul className="bk-rows">{keys.map((key) => <li key={key.id}><div><strong>{labels[key.type]}</strong><small>{key.value}</small></div><button className="bk-mini-btn" onClick={() => remove(key)} disabled={keys.length <= 1} title={keys.length <= 1 ? "Mantenha pelo menos uma chave" : "Remover chave"}>Remover</button></li>)}</ul>
     <form className="bk-form" onSubmit={create}>
       <h3 className="bk-sheet-title">Nova chave</h3>
-      <label>Tipo<select className="bk-select" value={type} onChange={(event) => { setType(event.target.value as PixKey["type"]); setValue(""); }}><option value="EMAIL">E-mail</option><option value="CPF">CPF</option><option value="PHONE">Telefone</option><option value="RANDOM">Aleatória</option></select></label>
+      {!randomOnly && <label>Tipo<select className="bk-select" value={type} onChange={(event) => { setType(event.target.value as PixKey["type"]); setValue(""); }}><option value="EMAIL">E-mail</option><option value="CPF">CPF</option><option value="PHONE">Telefone</option><option value="RANDOM">Aleatória</option></select></label>}
       {type !== "RANDOM" && <label>Valor<input value={value} onChange={(event) => setValue(formatValue(event.target.value))} inputMode={type === "EMAIL" ? "email" : "numeric"} autoCapitalize="none" spellCheck={false} maxLength={type === "CPF" ? 14 : type === "PHONE" ? 15 : 255} required placeholder={type === "EMAIL" ? "voce@email.com" : type === "CPF" ? "000.000.000-00" : "(00) 00000-0000"}/></label>}
       <button className="bk-btn bk-btn-primary" disabled={loading}>{loading ? "Salvando…" : type === "RANDOM" ? "Gerar chave aleatória" : "Adicionar chave"}</button>
     </form>

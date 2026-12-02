@@ -10,6 +10,7 @@ type AccountData = {
   email: string;
   phoneNumber: string;
   maskedDocument: string;
+  role?: string;
   createdAt: string;
   transactions: TransactionView[];
 };
@@ -22,9 +23,8 @@ export function AccountSectionPage({ data, onStatement }: { data: AccountData; o
     ["Titular", data.customerName],
     ["Agência", "0001"],
     ["Conta", data.account],
-    ["CPF", data.maskedDocument],
-    ["E-mail", data.email || "Não informado"],
-    ["Telefone", data.phoneNumber || "Não informado"],
+    // A conta de criança não guarda documento nem contato.
+    ...(data.role === "CHILD" ? [] : [["CPF", data.maskedDocument], ["E-mail", data.email || "Não informado"], ["Telefone", data.phoneNumber || "Não informado"]]),
     ["Cliente desde", data.createdAt ? new Date(data.createdAt).toLocaleDateString("pt-BR") : "Hoje"],
   ];
   return (
