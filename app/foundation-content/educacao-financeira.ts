@@ -1,6 +1,6 @@
-// Curso: Educação financeira pessoal. 5 módulos e 11 aulas.
-// Cada módulo tem as próprias ferramentas (diagnóstico, gasto formiga, mês de tentações, orçamento, parcelas,
-// comparador, juros compostos) e um quiz curto. Nada de "separar em dois grupos": as interações são do curso.
+// Curso: Educação financeira pessoal. 4 módulos e 8 aulas.
+// Cada módulo tem as próprias ferramentas (diagnóstico, gasto formiga, comparador, mês de tentações, orçamento,
+// prioridades, parcelas, juros compostos) e um quiz curto. Nada de "separar em dois grupos": as interações são do curso.
 // Cada ideia aparece uma vez; as aulas seguintes só lembram dela quando usam. Segue app/foundation-lessons.ts.
 
 import type { CourseContent } from "../foundation-lessons";
@@ -13,21 +13,20 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
   cover: { color: "#d99b9e", ink: "#94535b", glow: "#f2bcc0", desk: "mesa-rosa" },
   stickers: [
     { id: "ponto-de-partida", name: "Ponto de partida", how: "Fez o diagnóstico inicial." },
-    { id: "prioridades-claras", name: "Prioridades claras", how: "Escolheu as suas três prioridades." },
+    { id: "etiqueta-decifrada", name: "Etiqueta decifrada", how: "Comparou duas ou mais opções pelo preço por unidade." },
     { id: "mente-fria", name: "Mente fria", how: "Terminou o mês da Lia com a meta e sem parcelas." },
     { id: "mestre-do-modulo-1", name: "Mestre do módulo", how: "Acertou 4 ou mais no quiz do Módulo 1." },
     { id: "orcamento-fechado", name: "Conta fechada", how: "Montou um orçamento sem faltar dinheiro e com algo para as metas." },
+    { id: "prioridades-claras", name: "Prioridades claras", how: "Escolheu as suas três prioridades." },
     { id: "mestre-do-modulo-2", name: "Orçamento na mão", how: "Acertou 4 ou mais no quiz do Módulo 2." },
     { id: "parcela-que-cabe", name: "Parcela que cabe", how: "Testou uma compra nova sem passar de 20% da renda em nenhum mês." },
     { id: "mestre-do-modulo-3", name: "Crédito sob controle", how: "Acertou 5 ou mais no quiz do Módulo 3." },
-    { id: "etiqueta-decifrada", name: "Etiqueta decifrada", how: "Comparou duas ou mais opções pelo preço por unidade." },
-    { id: "mestre-do-modulo-4", name: "Consumidor atento", how: "Acertou 4 ou mais no quiz do Módulo 4." },
     { id: "juros-a-favor", name: "Juros a favor", how: "Simulou um investimento com os seus próprios números." },
-    { id: "mestre-do-modulo-5", name: "Futuro planejado", how: "Acertou 5 ou mais no quiz do Módulo 5." },
+    { id: "mestre-do-modulo-4", name: "Futuro planejado", how: "Acertou 5 ou mais no quiz do Módulo 4." },
   ],
   modules: [
     {
-      title: "Mentalidade financeira",
+      title: "Mentalidade e consumo",
       lessons: [
         {
           id: "comportamento-e-habitos",
@@ -108,11 +107,10 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
                   list: [
                     "Troque a ação, mantenha a recompensa. Se o delivery traz descanso, busque outro descanso: um banho demorado, uma série, uma comida simples já planejada.",
                     "Crie atrito para o impulso. Tire o cartão salvo dos aplicativos, desative as notificações de promoções e saia dos grupos de ofertas.",
-                    "Facilite o hábito bom. Programe uma transferência para a meta no dia em que o dinheiro entra. O que é automático acontece.",
                     "Comece pequeno. Mudar um hábito por vez é mais realista do que mudar tudo na segunda-feira.",
                   ],
                 },
-                { box: "pratica", title: "Desafio dos 7 dias", text: "Durante sete dias seguidos, anote tudo o que gastar, inclusive valores pequenos, Pix e compras no cartão. Ao lado de cada gasto, escreva N (necessidade) ou D (desejo) e o que você sentia na hora. No fim, some e multiplique por 52 ÷ 12 para ter uma ideia do mês. Guarde esse registro: ele vira a base do seu orçamento na Aula 3." },
+                { box: "pratica", title: "Desafio dos 7 dias", text: "Durante sete dias seguidos, anote tudo o que gastar, inclusive valores pequenos, Pix e compras no cartão. Ao lado de cada gasto, escreva o que você sentia na hora. No fim, some e multiplique por 52 ÷ 12 para ter uma ideia do mês. Guarde esse registro: ele vira a base do seu orçamento na Aula 3." },
               ],
             },
           ],
@@ -120,7 +118,7 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
             title: "Meu mapa de gatilhos",
             steps: [
               "Lembre de uma compra recente que não estava nos seus planos.",
-              "Preencha o ciclo dela e pense numa alternativa para a próxima vez, usando uma das quatro estratégias.",
+              "Preencha o ciclo dela e pense numa alternativa para a próxima vez, usando uma das três estratégias.",
             ],
             fields: [
               "Situação (o gatilho):",
@@ -141,10 +139,10 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
           ],
         },
         {
-          id: "necessidades-desejos-prioridades",
-          title: "Necessidades, desejos e prioridades",
-          summary: "Separar o essencial do adiável, pensar antes de comprar e testar tudo num mês de tentações.",
-          goals: ["Separar a parte necessária e a parte desejada de uma compra", "Usar as 5 perguntas e a regra da espera antes de comprar", "Escolher as suas prioridades e testá-las num mês de tentações"],
+          id: "necessidade-desejo-e-preco",
+          title: "Necessidade, desejo e preço",
+          summary: "Separar o essencial do adiável, pensar antes de comprar, saber quanto a compra custa de verdade e testar tudo num mês de tentações.",
+          goals: ["Separar a parte necessária e a parte desejada de uma compra", "Usar as 5 perguntas e a regra da espera antes de comprar", "Calcular o custo por uso e comparar pelo preço por unidade, com frete"],
           sections: [
             {
               title: "Necessidade ou desejo?",
@@ -176,11 +174,41 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
               ],
             },
             {
-              title: "Suas prioridades",
+              title: "Custo por uso",
               body: [
-                "Duas pessoas com a mesma renda podem fazer escolhas muito diferentes, porque têm objetivos e valores diferentes. Saber o que é prioridade para você ajuda a dizer não, sem culpa, para o que não é.",
-                "Isso vale também para as redes sociais: elas mostram momentos escolhidos, não a fatura do cartão. A melhor comparação é com o seu mês anterior, não com a vida dos outros.",
-                { tool: "prioridades" },
+                "Mesmo quando a compra é planejada, vale saber se ela vale o que custa. Uma boa conta é o custo por uso: o preço dividido pelo número de vezes que você vai usar.",
+                {
+                  table: {
+                    caption: "Os tênis da Carla",
+                    head: ["Tênis", "Preço", "Usos até gastar", "Custo por uso"],
+                    rows: [
+                      ["Mais barato", "R$ 120", "cerca de 80", "R$ 1,50"],
+                      ["Mais resistente", "R$ 300", "cerca de 300", "R$ 1,00"],
+                    ],
+                  },
+                },
+                "O mesmo vale ao contrário: uma blusa de R$ 80 \"com 50% de desconto\" que Carla usaria só 4 vezes custa R$ 20 por uso. O desconto não muda o fato de que ela quase não seria usada.",
+                { box: "exemplo", title: "O custo de ter", text: "Muitos produtos continuam custando depois da compra. O console de Nando custa R$ 2.500, mas ele compra uns 4 jogos por ano, a R$ 250 cada, e paga R$ 40 por mês de assinatura online. No primeiro ano, o videogame custa R$ 3.980." },
+              ],
+            },
+            {
+              title: "Preço por unidade e preço final",
+              body: [
+                "Embalagens diferentes escondem o preço real. O jeito de comparar é dividir o preço pela quantidade: quanto sai o quilo, o litro ou a unidade. Nos supermercados, a etiqueta da prateleira costuma mostrar esse valor em letras pequenas.",
+                {
+                  table: {
+                    caption: "O sabão da Patrícia",
+                    head: ["Embalagem", "Preço", "Preço por litro"],
+                    rows: [
+                      ["1 litro", "R$ 12,00", "R$ 12,00"],
+                      ["3 litros", "R$ 30,00", "R$ 10,00"],
+                    ],
+                  },
+                },
+                "A embalagem maior só compensa se você vai usar tudo antes de estragar ou vencer. E, na internet, compare sempre o preço final, com frete e taxas: o produto mais barato pode sair mais caro quando chega na sua casa.",
+                { box: "atencao", title: "A embalagem que encolhe", text: "Às vezes o preço fica igual e a quantidade diminui. Um biscoito que tinha 200 g passa a ter 160 g pelos mesmos R$ 5: o preço a cada 100 g sobe de R$ 2,50 para cerca de R$ 3,13, uma alta de 25%. Olhe o peso, não só o preço." },
+                "Teste no comparador abaixo. Ele faz a conta do preço por quilo, litro ou unidade, já com o frete.",
+                { tool: "comparador" },
               ],
             },
             {
@@ -195,23 +223,23 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
           ],
           activity: {
             title: "Uma compra que eu quero fazer",
-            steps: ["Pense em algo que você quer comprar e que não é essencial."],
+            steps: ["Pense em algo que você quer comprar e que não é essencial, e faça as contas."],
             fields: [
-              "O que é e quanto custa:",
-              "Qual parte é necessidade e qual parte é desejo:",
+              "O que é, quanto custa e qual parte é necessidade e qual é desejo:",
               "Em quais das 5 perguntas a resposta foi não:",
+              "O custo por uso e o preço final em outra loja ou embalagem, com o frete:",
               "Minha decisão (comprar agora, esperar 24 horas ou ir para a lista de desejos por 30 dias) e por quê:",
             ],
             answer: [
               "Se a compra resolve uma necessidade, procure a opção mais simples que resolve, como fez o Bruno. O que passar disso é desejo.",
               "Dois ou mais \"não\" pedem espera: 24 horas para compras pequenas e 30 dias na lista de desejos para as maiores.",
-              "Se a vontade continuar depois da espera e a compra couber no plano, ela é uma escolha, não um impulso.",
+              "Custo por uso alto não proíbe a compra, mas mostra que ela é um desejo. Na comparação, use sempre o preço final, com frete, dividido pela mesma unidade.",
             ],
           },
           recap: [
             "Muitas compras têm uma parte necessidade e uma parte desejo: separe as duas.",
             "As 5 perguntas e a regra da espera transformam impulso em escolha.",
-            "Saber as suas prioridades ajuda a dizer não sem culpa e a usar o lazer a seu favor.",
+            "Custo por uso e preço por unidade, com frete, mostram quanto a compra custa de verdade.",
           ],
         },
       ],
@@ -222,14 +250,14 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
           // "sempre/nunca", em situações e contas que só quem fez as aulas resolve com segurança. Nenhuma repete a prova final.
           { question: "Sempre que termina uma semana de provas, Gui passa na loja de jogos e compra alguma coisa \"para comemorar\". No ciclo do hábito, o que é a recompensa?", options: ["Terminar a semana de provas.", "Entrar na loja de jogos.", "O jogo que ele leva para casa.", "A sensação de prêmio depois do esforço."], answer: 3, why: "Terminar as provas é o gatilho, comprar é a ação, e a recompensa é a sensação de prêmio, não o objeto. Por isso a aula sugere trocar a ação e manter a recompensa: outra forma de comemorar, que não precise de compra." },
           { question: "Um aplicativo mostra: \"De R$ 300 por R$ 199. Só hoje!\". Quais dois recursos o próprio anúncio usa para apressar a compra?", options: ["Ancoragem e urgência.", "Efeito manada e gasto formiga.", "Viés do presente e pagamento sem dor.", "Ancoragem e efeito manada."], answer: 0, why: "\"De R$ 300\" é a âncora que faz R$ 199 parecer barato, e \"só hoje\" é o gatilho de urgência. O anúncio não diz que todo mundo está comprando (efeito manada) nem facilita o pagamento." },
-          { question: "O notebook de Júlio, designer autônomo, parou de funcionar. Ele está entre um modelo de R$ 3.200, que roda os programas de trabalho, e um de R$ 5.000, mais fino e com tela maior. Como a aula classificaria essa compra?", options: ["Tudo é desejo, porque notebook não é item básico como comida.", "R$ 3.200 são necessidade, e os R$ 1.800 a mais são desejo.", "Tudo é necessidade, porque ele trabalha com o notebook.", "Depende só de ele conseguir parcelar sem juros."], answer: 1, why: "É o raciocínio do celular do Bruno: o trabalho torna o notebook uma necessidade, e o modelo de R$ 3.200 já atende. Os R$ 1.800 a mais pagam conforto e aparência, ou seja, desejo. Parcelar não muda a classificação." },
           { question: "Ana quer uma caixa de som de R$ 900. Ela já tem uma que funciona e não comparou preços, mas o valor cabe no mês. Pelas 5 perguntas e pela regra da espera, o melhor é:", options: ["Comprar agora, porque cabe no mês sem afetar o essencial.", "Esperar 24 horas e comprar amanhã se a vontade continuar.", "Comprar se achar um cupom, já que não pesquisou o preço.", "Anotar na lista de desejos e esperar 30 dias."], answer: 3, why: "\"Já tenho?\" e \"Comparei?\" deram não: com dois ou mais nãos, vale esperar. Como é uma compra maior, a regra é a lista de desejos e 30 dias. As 24 horas são para compras pequenas, e caber no mês sozinho não basta." },
+          { question: "Um biscoito tinha 200 g e passou a ter 160 g, pelos mesmos R$ 5. O que aconteceu com o preço?", options: ["Não mudou, porque o pacote continua custando R$ 5.", "Subiu 20%, a mesma redução que teve o peso.", "Subiu 25%: de R$ 2,50 para cerca de R$ 3,13 a cada 100 g.", "Caiu, porque o pacote menor custa menos para fabricar."], answer: 2, why: "R$ 5 ÷ 2 = R$ 2,50 a cada 100 g antes; R$ 5 ÷ 1,6 ≈ R$ 3,13 depois. O peso caiu 20%, mas o preço por grama subiu 25%. Por isso vale olhar o peso, não só o preço." },
           { question: "Na simulação, Lia tem R$ 650 livres e quer guardar R$ 250. Se ela for a um show de R$ 180 e pedir comida 4 vezes, a R$ 45 cada, como termina o mês?", options: ["Abaixo da meta: faltam R$ 40.", "Acima da meta: sobram R$ 470.", "Acima da meta: sobram R$ 290.", "Abaixo da meta: sobram só R$ 110."], answer: 2, why: "4 × R$ 45 = R$ 180. R$ 650 − R$ 180 − R$ 180 = R$ 290, ou seja, R$ 40 acima da meta de R$ 250. R$ 470 esquece os pedidos de comida. E o lazer cabe: foi uma escolha dentro do plano." },
         ],
       },
     },
     {
-      title: "Organização financeira",
+      title: "Orçamento e metas",
       lessons: [
         {
           id: "montando-o-orcamento",
@@ -358,14 +386,22 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
         },
         {
           id: "metas-e-acompanhamento",
-          title: "Metas e acompanhamento",
-          summary: "Transformar prioridades em metas com valor e prazo, guardar primeiro e acompanhar sem desistir.",
-          goals: ["Escrever uma meta com o quê, quanto e até quando", "Calcular quanto guardar por mês e ajustar o prazo", "Acompanhar o planejado e o realizado"],
+          title: "Prioridades e metas",
+          summary: "Escolher o que importa para você, transformar isso em metas com valor e prazo, guardar primeiro e acompanhar sem desistir.",
+          goals: ["Escolher as suas prioridades", "Escrever uma meta com o quê, quanto e até quando, e calcular quanto guardar por mês", "Guardar primeiro e acompanhar o planejado e o realizado"],
           sections: [
+            {
+              title: "Suas prioridades",
+              body: [
+                "Duas pessoas com a mesma renda podem fazer escolhas muito diferentes, porque têm objetivos e valores diferentes. Saber o que é prioridade para você ajuda a dizer não, sem culpa, para o que não é.",
+                "Isso vale também para as redes sociais: elas mostram momentos escolhidos, não a fatura do cartão. A melhor comparação é com o seu mês anterior, não com a vida dos outros.",
+                { tool: "prioridades" },
+              ],
+            },
             {
               title: "Meta boa tem valor e prazo",
               body: [
-                "As prioridades que você escolheu na Aula 2 viram metas aqui. \"Quero viajar\" é um sonho; uma meta responde três perguntas:",
+                "\"Quero viajar\" é um sonho. Uma prioridade vira meta quando responde três perguntas:",
                 {
                   cards: [
                     { title: "O quê?", text: "O objetivo, bem específico: um curso, uma viagem, a reserva de emergência." },
@@ -373,13 +409,7 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
                     { title: "Até quando?", text: "Um prazo possível, com mês e ano." },
                   ],
                 },
-                { box: "exemplo", title: "De sonho a meta", text: "\"Quero fazer um curso de inglês\" vira \"Juntar R$ 1.200 até dezembro para o curso de inglês\". Agora dá para calcular, acompanhar e saber quando chegou." },
-              ],
-            },
-            {
-              title: "Quanto guardar por mês",
-              body: [
-                "A conta é simples: valor da meta ÷ número de meses = quanto guardar por mês.",
+                "Com isso, a conta é simples: valor da meta ÷ número de meses = quanto guardar por mês.",
                 { box: "exemplo", title: "A meta do Igor", text: "Igor quer R$ 1.800 em 6 meses: seriam R$ 300 por mês. Mas o orçamento dele só tem espaço para R$ 200. Em vez de desistir, ele aumentou o prazo: 1.800 ÷ 200 = 9 meses." },
                 "Se o valor não cabe no orçamento, você tem três caminhos: aumentar o prazo, diminuir o valor da meta ou abrir espaço no orçamento. O que não funciona é manter uma meta que não cabe e \"guardar o que sobrar\": quase nunca sobra.",
               ],
@@ -418,7 +448,7 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
           ],
           activity: {
             title: "Minha primeira meta",
-            steps: ["Escolha uma das prioridades que você marcou na Aula 2 e transforme em meta."],
+            steps: ["Escolha uma das prioridades que você marcou nesta aula e transforme em meta."],
             fields: [
               "O quê:",
               "Quanto (valor pesquisado):",
@@ -433,8 +463,8 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
             ],
           },
           recap: [
-            "Meta tem o quê, quanto e até quando; valor ÷ meses diz quanto guardar.",
-            "Se não cabe, ajuste o prazo, o valor ou o orçamento. \"Guardar o que sobrar\" não funciona.",
+            "Saber as suas prioridades ajuda a dizer não sem culpa; compare-se com o seu mês anterior, não com as redes.",
+            "Meta tem o quê, quanto e até quando; valor ÷ meses diz quanto guardar. Se não cabe, ajuste o prazo, o valor ou o orçamento.",
             "Pague-se primeiro e compare planejado com realizado todo mês.",
           ],
         },
@@ -455,22 +485,16 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
       lessons: [
         {
           id: "credito-e-juros",
-          title: "Crédito e juros",
-          summary: "O que é crédito, como os juros crescem e como comparar o custo real de um empréstimo.",
-          goals: ["Entender que crédito é dinheiro adiantado, não renda extra", "Ver como os juros compostos fazem uma dívida crescer", "Comparar empréstimos pelo CET"],
+          title: "Crédito, juros e cartão",
+          summary: "O que é crédito, como os juros crescem, quanto custa cada tipo e como usar o cartão sem cair no rotativo.",
+          goals: ["Entender que crédito é renda do futuro e que os juros compostos fazem a dívida crescer", "Comparar créditos pelo CET e pelo valor total pago", "Usar a fatura a seu favor e enxergar o peso das parcelas somadas"],
           sections: [
             {
-              title: "Crédito não é dinheiro a mais",
+              title: "Crédito tem preço: os juros",
               body: [
-                "Crédito é usar agora um dinheiro que você vai pagar depois, conforme um contrato. Cartão de crédito, cheque especial, empréstimo, financiamento e crediário de loja são formas de crédito.",
-                "Ele pode ajudar: comprar uma geladeira que quebrou, financiar um estudo, atravessar um aperto. O problema é tratar o crédito como se fosse renda. Todo real usado vai sair da sua renda dos próximos meses, quase sempre com um custo a mais: os juros.",
+                "Crédito é usar agora um dinheiro que você vai pagar depois: cartão, cheque especial, empréstimo, financiamento e crediário de loja. Ele pode ajudar, como na geladeira que quebrou ou num estudo. O problema é tratá-lo como renda: todo real usado sai da sua renda dos próximos meses, quase sempre com juros.",
                 { box: "chave", title: "Ponto-chave", text: "O limite do cartão ou do cheque especial não é seu dinheiro: é quanto o banco aceita adiantar. Quem usa o limite como se fosse salário está gastando a renda do futuro." },
-              ],
-            },
-            {
-              title: "Juros: o preço do dinheiro no tempo",
-              body: [
-                "Juros são o valor cobrado por usar um dinheiro que não é seu, ou o valor que você recebe quando empresta o seu (por exemplo, ao investir). Em quase toda dívida, os juros são compostos: cada mês, eles são calculados sobre o valor que já cresceu. São juros sobre juros.",
+                "Em quase toda dívida, os juros são compostos: cada mês, eles são calculados sobre o valor que já cresceu. São juros sobre juros.",
                 {
                   table: {
                     caption: "Uma dívida de R$ 1.000 a 5% ao mês, sem nenhum pagamento",
@@ -483,11 +507,11 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
                     ],
                   },
                 },
-                "No começo a diferença é pequena. Com o tempo, ela dispara. É por isso que uma dívida esquecida cresce tão rápido, e é a mesma força que, a seu favor, faz um investimento render (Módulo 5).",
+                "No começo a diferença é pequena. Com o tempo, ela dispara. É por isso que uma dívida esquecida cresce tão rápido, e é a mesma força que, a seu favor, faz um investimento render (Módulo 4).",
               ],
             },
             {
-              title: "Os tipos de crédito e o custo de cada um",
+              title: "O custo de cada crédito",
               body: [
                 {
                   table: {
@@ -505,31 +529,8 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
                 { box: "atencao", title: "Compare pelo CET", text: "A taxa de juros não conta tudo. O CET (Custo Efetivo Total) soma juros, tarifas, seguros e impostos, e o banco é obrigado a informar. Dois empréstimos com a mesma taxa podem ter CETs bem diferentes. Compare também o valor total que você vai pagar, e não só se a parcela cabe." },
               ],
             },
-          ],
-          activity: {
-            title: "Meus créditos",
-            steps: ["Liste os créditos que você usa ou já usou. Se não usa nenhum, pense em alguém da família ou num exemplo."],
-            fields: [
-              "Quais tipos de crédito eu uso (cartão, cheque especial, crediário, empréstimo...):",
-              "Qual deles tem os juros mais altos:",
-              "Uma situação em que o crédito me ajudou e uma em que ele me atrapalhou:",
-            ],
-            answer: "Repare se o crédito mais usado é também o mais caro, como o rotativo do cartão ou o cheque especial. É o mais comum, e é por onde vale começar a mudar.",
-          },
-          recap: [
-            "Crédito é renda do futuro usada agora, quase sempre com juros.",
-            "Juros compostos são juros sobre juros: a dívida cresce cada vez mais rápido.",
-            "Compare empréstimos pelo CET e pelo valor total pago, não só pela parcela.",
-          ],
-        },
-        {
-          id: "cartao-de-credito",
-          title: "Cartão de crédito sem susto",
-          summary: "Fatura, pagamento mínimo e parcelas que se acumulam: como usar o cartão a seu favor.",
-          goals: ["Entender fechamento, vencimento e o melhor dia de compra", "Saber o que acontece quando se paga só o mínimo", "Enxergar o peso das parcelas somadas nos próximos meses"],
-          sections: [
             {
-              title: "Como a fatura funciona",
+              title: "A fatura e o pagamento mínimo",
               body: [
                 "Tudo o que você compra no cartão durante o mês entra numa fatura. Ela tem duas datas:",
                 {
@@ -539,12 +540,7 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
                   ],
                 },
                 { box: "exemplo", title: "O melhor dia de compra", text: "A fatura de Leo fecha no dia 5 e vence no dia 15. Uma compra no dia 6 só entra na próxima fatura, que vence no dia 15 do mês seguinte: quase 40 dias para pagar. Uma compra no dia 4 vence já no dia 15, em 11 dias." },
-              ],
-            },
-            {
-              title: "Pagar só o mínimo",
-              body: [
-                "A fatura mostra um pagamento mínimo, bem menor que o total. Pagar só o mínimo não é ficar em dia: o que sobra entra no crédito rotativo, um dos juros mais caros do mercado.",
+                "A fatura também mostra um pagamento mínimo, bem menor que o total. Pagar só o mínimo não é ficar em dia: o que sobra entra no crédito rotativo.",
                 { box: "exemplo", title: "A fatura da Ana", text: "A fatura de Ana veio de R$ 1.000 e ela pagou o mínimo, R$ 150. Os R$ 850 restantes entram no rotativo e, com juros de cerca de 13% ao mês, viram mais de R$ 960 na fatura seguinte, antes de qualquer compra nova." },
                 "Pela regra atual, o rotativo só pode ser usado até a fatura seguinte. Depois disso, o banco precisa oferecer o parcelamento do saldo, também com juros. Desde 2024, os juros e encargos do rotativo e do parcelamento da fatura não podem passar do valor da dívida original, mas mesmo assim uma dívida de R$ 850 pode chegar a R$ 1.700.",
                 { box: "atencao", title: "Se não der para pagar tudo", text: "Pague o máximo que puder, não só o mínimo, e pare de usar o cartão até organizar o orçamento. Se a fatura não cabe de jeito nenhum, procure o banco para negociar antes do vencimento: o parcelamento costuma sair mais barato que o rotativo." },
@@ -553,7 +549,9 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
             {
               title: "Parcelas que se acumulam",
               body: [
-                "\"Sem juros\" não quer dizer \"sem custo\". Cada parcela ocupa um pedaço da renda dos próximos meses. Sozinha, parece leve; somadas, as parcelas deixam pouco espaço para o resto.",
+                "\"Sem juros\" não quer dizer \"sem custo\". Se a loja dá desconto para quem paga à vista, o parcelado custa mais: a diferença é o juro escondido.",
+                { box: "exemplo", title: "A geladeira da Vitória", text: "A geladeira custa R$ 3.000 em 10 × R$ 300 ou R$ 2.700 à vista. Parcelando, Vitória paga R$ 300 a mais. Ela já tinha guardado o dinheiro para essa compra, separado da reserva de emergência, então pagar à vista foi o melhor negócio." },
+                "E cada parcela ocupa um pedaço da renda dos próximos meses. Sozinha, parece leve; somadas, as parcelas deixam pouco espaço para o resto.",
                 { box: "exemplo", title: "As parcelas da Júlia", text: "Júlia tem três parcelas: R$ 120 (faltam 2 meses), R$ 80 (faltam 5) e R$ 150 (faltam 10). Hoje ela paga R$ 350 por mês. No terceiro mês, a primeira acaba e sobram R$ 230. Só no décimo primeiro mês a renda fica livre de parcelas." },
                 "Antes de parcelar, pergunte: somando com o que já tenho, quanto fica comprometido em cada um dos próximos meses? Teste na linha do tempo abaixo. A renda é a do Diego, R$ 2.200, e a linha de alerta é 20% da renda, a parte de metas e dívidas da divisão 50-30-20.",
                 { tool: "parcelas" },
@@ -561,24 +559,25 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
             },
           ],
           activity: {
-            title: "O raio-x do meu cartão",
+            title: "O raio-x do meu crédito",
             steps: ["Abra a fatura do seu cartão (ou use um exemplo) e responda."],
             fields: [
+              "Os créditos que eu uso e qual deles tem os juros mais altos:",
               "Dia de fechamento, dia de vencimento e o meu melhor dia de compra:",
-              "Quantas parcelas eu tenho e quanto elas somam por mês:",
-              "Em que mês a última parcela termina:",
-              "Uma regra que vou seguir no cartão daqui para a frente:",
+              "Quanto as minhas parcelas somam por mês e em que mês a última termina:",
+              "Uma regra que vou seguir daqui para a frente:",
             ],
             answer: [
+              "O crédito mais usado costuma ser também o mais caro, como o rotativo ou o cheque especial. É por ele que vale começar a mudar.",
               "O melhor dia de compra é o dia seguinte ao fechamento.",
               "Uma boa regra é simples e concreta: \"pago sempre o total da fatura\", \"não faço parcela nova enquanto tiver três ativas\" ou \"anoto cada compra no dia\".",
               "Se as parcelas somadas passam de 20% da renda, segure as novas até algumas acabarem.",
             ],
           },
           recap: [
-            "Comprar logo depois do fechamento dá mais prazo para pagar.",
-            "Pagar só o mínimo joga o resto no rotativo, um dos juros mais altos que existem.",
-            "Parcelas somadas ocupam a renda futura: olhe o mês a mês antes de parcelar.",
+            "Crédito é renda do futuro usada agora, e os juros compostos fazem a dívida crescer cada vez mais rápido.",
+            "Compare pelo CET e pelo total pago; pagar só o mínimo joga o resto no rotativo, um dos juros mais altos que existem.",
+            "Compre logo depois do fechamento e olhe as parcelas somadas, mês a mês, antes de parcelar.",
           ],
         },
         {
@@ -662,194 +661,17 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
       quiz: {
         sticker: { id: "mestre-do-modulo-3", min: 5 },
         questions: [
-          { question: "Maria tem renda de R$ 1.800 e um limite de R$ 3.000 no cartão. O que a aula diz sobre esse limite?", options: ["É quanto ela pode gastar por mês com segurança.", "É crédito: o que ela usar vai sair da renda dos próximos meses.", "Pode servir de reserva de emergência, já que está sempre disponível.", "Usar o limite todo todo mês ajuda a aumentá-lo no futuro."], answer: 1, why: "O limite é quanto o banco aceita adiantar, não dinheiro dela. Tratar o limite como renda ou como reserva é gastar o futuro, quase sempre com juros." },
           { question: "Bruno precisa de R$ 2.000. O banco A oferece 12 × R$ 230. O banco B anuncia \"a menor parcela\": 18 × R$ 175. O que ele deve concluir?", options: ["O B é melhor, porque a parcela menor cabe mais fácil no orçamento.", "Os dois custam parecido, porque a diferença de parcela é só R$ 55.", "O B sai R$ 390 mais caro; compare o CET e o total pago.", "O A é pior, porque pagar mais por mês aperta o orçamento à toa."], answer: 2, why: "No A ele paga R$ 2.760 no total; no B, R$ 3.150. A parcela menor veio de um prazo maior. A aula manda comparar o CET e o valor total, não só se a parcela cabe." },
           { question: "A fatura de Ana veio de R$ 1.000 e ela pagou o mínimo, R$ 150. O que acontece com os R$ 850 restantes?", options: ["Passam para a próxima fatura sem custo, se ela pagar em dia.", "São parcelados pelo banco sem juros adicionais.", "Ficam bloqueados no limite até ela quitar, sem juros.", "Entram no rotativo, com juros entre os mais altos do mercado."], answer: 3, why: "O que fica sem pagar entra no rotativo, com juros em geral acima de 10% ao mês. Na fatura seguinte, os R$ 850 já passam de R$ 960, antes de qualquer compra nova." },
           { question: "A fatura de Leo fecha no dia 5 e vence no dia 15. Para ter o maior prazo para pagar uma compra, em que dia ele deveria comprar?", options: ["No dia 4.", "No dia 6.", "No dia 14.", "No dia 15."], answer: 1, why: "No dia 6 a fatura já fechou: a compra vai para a próxima, que vence no dia 15 do mês seguinte, quase 40 dias depois. No dia 4 ela ainda entra na fatura que vence em 11 dias." },
+          { question: "A geladeira custa R$ 3.000 em 10 × R$ 300 sem juros, ou R$ 2.700 à vista. Vitória já tem os R$ 2.700 guardados, fora da reserva. Qual é a melhor escolha?", options: ["Pagar à vista: o parcelado custa R$ 300 a mais.", "Parcelar, porque sem juros o preço final é o mesmo.", "Parcelar e deixar os R$ 2.700 rendendo para cobrir a diferença.", "Tanto faz, já que as parcelas caberiam no orçamento dela."], answer: 0, why: "Com desconto à vista, o \"sem juros\" tem juros escondidos: R$ 300. Deixar o dinheiro rendendo não cobre isso, porque o saldo cai R$ 300 a cada mês e rende bem menos que 10% no período." },
           { question: "Wesley tem rotativo (13% ao mês), cheque especial (8% ao mês), conta de luz atrasada com aviso de corte e um crediário sem juros em dia. O que ele deve resolver primeiro?", options: ["O rotativo do cartão, que tem os juros mais altos.", "O cheque especial, para a conta parar de ficar negativa.", "A conta de luz, pelo risco de corte.", "O crediário, para não sujar o nome."], answer: 2, why: "Primeiro vêm as contas essenciais com risco de corte. Depois, as de juros mais altos, começando pelo rotativo. O crediário está em dia e sem juros: basta continuar pagando." },
           { question: "Wesley conseguiu um empréstimo a 4% ao mês para quitar o rotativo de 13%. O que a aula diz que é indispensável para isso dar certo?", options: ["Pegar um valor maior que a dívida, para sobrar um pouco.", "Escolher o prazo mais longo, para a parcela ficar mínima.", "Continuar pagando o mínimo do cartão por segurança.", "Parar de usar o cartão até organizar o orçamento."], answer: 3, why: "Trocar dívida cara por barata só funciona se a cara não voltar. Se ele continuar usando o cartão, em poucos meses terá o empréstimo e um rotativo novo. Prazo longo demais aumenta o total pago." },
         ],
       },
     },
     {
-      title: "Consumo consciente",
-      lessons: [
-        {
-          id: "comprar-com-consciencia",
-          title: "Quanto custa de verdade",
-          summary: "Custo por uso, custo de ter, preço por unidade, frete e as promoções que não são promoção.",
-          goals: ["Calcular o custo por uso e o custo de ter um produto", "Comparar pelo preço por unidade e pelo preço final, com frete", "Decidir entre à vista e parcelado e reconhecer desconto falso"],
-          sections: [
-            {
-              title: "Custo por uso",
-              body: [
-                "Na Aula 2 você viu como separar necessidade e desejo. Aqui o foco é outro: quando a compra é planejada, como saber se ela vale o que custa? Uma boa conta é o custo por uso: o preço dividido pelo número de vezes que você vai usar.",
-                {
-                  table: {
-                    caption: "Os tênis da Carla",
-                    head: ["Tênis", "Preço", "Usos até gastar", "Custo por uso"],
-                    rows: [
-                      ["Mais barato", "R$ 120", "cerca de 80", "R$ 1,50"],
-                      ["Mais resistente", "R$ 300", "cerca de 300", "R$ 1,00"],
-                    ],
-                  },
-                },
-                "O mesmo vale ao contrário: uma blusa de R$ 80 \"com 50% de desconto\" que Carla usaria só 4 vezes custa R$ 20 por uso. O desconto não muda o fato de que ela quase não seria usada.",
-                {
-                  check: {
-                    question: "Uma furadeira de R$ 250 seria usada umas 5 vezes por ano. Um vizinho aluga uma por R$ 20 o dia. Pelo custo por uso, o que faz mais sentido no primeiro ano?",
-                    options: ["Comprar, porque a furadeira fica para sempre.", "Alugar: 5 dias custam R$ 100, menos da metade do preço.", "Comprar, porque R$ 250 é um valor baixo para uma ferramenta."],
-                    answer: 1,
-                    why: "Comprando, o primeiro ano sai a R$ 50 por uso. Alugando, R$ 20 por uso, e o dinheiro fica livre. Comprar passa a valer a pena se o uso aumentar bastante.",
-                  },
-                },
-              ],
-            },
-            {
-              title: "O custo de ter",
-              body: [
-                "Muitos produtos continuam custando depois da compra: acessórios, manutenção, assinatura, energia, seguro. Antes de decidir, some tudo o que vem junto.",
-                { box: "exemplo", title: "O videogame do Nando", text: "O console custa R$ 2.500. Nando compra uns 4 jogos por ano, a R$ 250 cada, e precisa da assinatura online de R$ 40 por mês para jogar com os amigos. No primeiro ano, o videogame custa R$ 2.500 + R$ 1.000 + R$ 480 = R$ 3.980, e a partir do segundo, R$ 1.480 por ano." },
-                "Com carro é ainda mais forte: além da parcela, entram combustível, seguro, IPVA, licenciamento, manutenção e estacionamento.",
-              ],
-            },
-            {
-              title: "Preço por unidade e preço final",
-              body: [
-                "Embalagens diferentes escondem o preço real. O jeito de comparar é dividir o preço pela quantidade: quanto sai o quilo, o litro ou a unidade. Nos supermercados, a etiqueta da prateleira costuma mostrar esse valor em letras pequenas.",
-                {
-                  table: {
-                    caption: "O sabão da Patrícia",
-                    head: ["Embalagem", "Preço", "Preço por litro"],
-                    rows: [
-                      ["1 litro", "R$ 12,00", "R$ 12,00"],
-                      ["3 litros", "R$ 30,00", "R$ 10,00"],
-                    ],
-                  },
-                },
-                "A embalagem maior só compensa se você vai usar tudo antes de estragar ou vencer. E, na internet, compare sempre o preço final, com frete e taxas: o produto mais barato pode sair mais caro quando chega na sua casa.",
-                { box: "atencao", title: "A embalagem que encolhe", text: "Às vezes o preço fica igual e a quantidade diminui. Um biscoito que tinha 200 g passa a ter 160 g pelos mesmos R$ 5: o preço a cada 100 g sobe de R$ 2,50 para cerca de R$ 3,13, uma alta de 25%. Olhe o peso, não só o preço." },
-                "Teste no comparador abaixo. Ele faz a conta do preço por quilo, litro ou unidade, já com o frete.",
-                { tool: "comparador" },
-              ],
-            },
-            {
-              title: "À vista ou parcelado?",
-              body: [
-                "\"Em 10 vezes sem juros\" parece de graça. Mas, se a loja dá desconto para quem paga à vista, o parcelado custa mais: a diferença é o juro escondido.",
-                { box: "exemplo", title: "A geladeira da Vitória", text: "A geladeira custa R$ 3.000 em 10 × R$ 300 ou R$ 2.700 à vista. Parcelando, Vitória paga R$ 300 a mais. Ela já tinha guardado o dinheiro para essa compra, separado da reserva de emergência, então pagar à vista foi o melhor negócio." },
-                "Se não há desconto à vista e as parcelas cabem no orçamento, parcelar sem juros pode fazer sentido. E, se a pessoa não tem o dinheiro, juntar antes de comprar costuma sair mais barato que parcelar com juros.",
-              ],
-            },
-            {
-              title: "Desconto falso e loja falsa",
-              body: [
-                "Em datas como a Black Friday, algumas lojas aumentam o preço semanas antes para depois anunciar um \"desconto\". O desconto real se mede pelo preço de antes: acompanhe o histórico em sites comparadores e faça a lista do que você precisa antes da data.",
-                { box: "atencao", title: "Loja falsa", text: "Golpistas criam sites e perfis bonitos com preço bem abaixo de todos os outros, quase sempre pedindo Pix e com \"últimas unidades\". Antes de uma compra grande, confira CNPJ, endereço e a reputação da loja, por exemplo no consumidor.gov.br, e prefira pagar por meios que permitem contestar, como cartão ou boleto de empresa conhecida." },
-              ],
-            },
-          ],
-          activity: {
-            title: "O custo de verdade",
-            steps: ["Escolha uma compra que você fez ou quer fazer e faça as contas."],
-            fields: [
-              "O produto, o preço e quantas vezes vou usar (o custo por uso):",
-              "Os custos que vêm depois da compra:",
-              "O preço final em outra loja ou embalagem, com o frete:",
-              "Depois das contas, essa compra vale a pena? Por quê?",
-            ],
-            answer: [
-              "Não existe resposta única: o objetivo é decidir com os números na mão.",
-              "Custo por uso alto não proíbe a compra, mas mostra que ela é um desejo, e desejos entram nos 30% do orçamento, não no lugar das metas.",
-              "Na comparação, use sempre o preço final, com frete, dividido pela mesma unidade.",
-            ],
-          },
-          recap: [
-            "Custo por uso é o preço dividido pelas vezes que você vai usar; some também o custo de ter.",
-            "Compare pelo preço por unidade e pelo preço final, com frete.",
-            "Com desconto à vista, o parcelado \"sem juros\" custa mais; e desconto real se mede pelo preço de antes.",
-          ],
-        },
-        {
-          id: "direitos-do-consumidor",
-          title: "Seus direitos de consumidor",
-          summary: "O que o Código de Defesa do Consumidor garante, o que ele proíbe e onde reclamar.",
-          goals: ["Conhecer o direito de arrependimento e os prazos para defeito", "Reconhecer cobrança indevida e venda casada", "Reclamar no lugar certo, com as provas guardadas"],
-          sections: [
-            {
-              title: "O que a lei garante",
-              body: [
-                "O Código de Defesa do Consumidor protege quem compra. Conhecer os pontos principais evita prejuízo e discussão no balcão.",
-                {
-                  table: {
-                    caption: "Situações comuns",
-                    head: ["Situação", "O que a lei diz"],
-                    rows: [
-                      ["Compra pela internet, telefone ou fora da loja", "Você tem 7 dias para desistir, sem precisar explicar, contados do recebimento. O dinheiro volta todo, com o frete."],
-                      ["Produto com defeito", "Você tem 30 dias (não duráveis, como alimentos) ou 90 dias (duráveis, como eletrodomésticos) para reclamar. Se o conserto não sair em 30 dias, você escolhe: troca, dinheiro de volta ou desconto no preço."],
-                      ["Troca por tamanho, cor ou gosto, em loja física", "A lei não obriga. Vale o que a loja prometeu, então pergunte antes e peça por escrito."],
-                      ["Preço da etiqueta diferente do caixa", "Você paga o menor preço."],
-                    ],
-                  },
-                },
-              ],
-            },
-            {
-              title: "Cobrança indevida e venda casada",
-              body: [
-                "Quem paga uma cobrança indevida tem direito a receber de volta o dobro do que pagou a mais, com correção, a não ser que a empresa prove que foi um engano justificável. Por isso vale conferir a fatura e o extrato todo mês.",
-                "A lei também proíbe a venda casada: condicionar um produto à compra de outro. Exigir um seguro para liberar o empréstimo ou dizer que a garantia estendida é obrigatória são exemplos. Lembra do CET do Módulo 3? Seguro embutido sem você pedir é justamente o que encarece um crédito.",
-              ],
-            },
-            {
-              title: "Onde reclamar",
-              body: [
-                {
-                  ordered: true,
-                  list: [
-                    "Primeiro, o atendimento da própria loja. Anote o número do protocolo, a data e o nome de quem atendeu.",
-                    "Se não resolver, registre a reclamação no consumidor.gov.br, o site oficial em que a empresa precisa responder.",
-                    "Ainda sem solução, procure o Procon da sua cidade. Em casos maiores, o Juizado Especial Cível atende sem advogado para valores de até 20 salários mínimos.",
-                  ],
-                },
-                "Guarde sempre a nota fiscal, o comprovante de pagamento e as conversas com a loja. Sem prova, fica difícil exigir o direito.",
-              ],
-            },
-          ],
-          activity: {
-            title: "Meus direitos na prática",
-            steps: ["Pense numa compra que deu problema, sua ou de alguém próximo, ou numa compra que você vai fazer."],
-            fields: [
-              "O que aconteceu (ou pode acontecer):",
-              "O que a lei garante nesse caso e qual é o prazo:",
-              "Onde eu reclamaria primeiro e que provas eu tenho:",
-            ],
-            answer: [
-              "Veja primeiro onde a compra foi feita: fora da loja vale o arrependimento de 7 dias; na loja física, só defeito ou o que a loja prometeu.",
-              "Defeito: conte o prazo (30 ou 90 dias) e lembre que o conserto tem 30 dias para sair.",
-              "Sem nota fiscal, comprovante e conversas guardadas, o direito fica difícil de exigir.",
-            ],
-          },
-          recap: [
-            "Compra fora da loja tem 7 dias de arrependimento; defeito tem 30 ou 90 dias; troca por gosto na loja física depende da loja.",
-            "Cobrança indevida volta em dobro, e venda casada é proibida.",
-            "Reclame na loja, depois no consumidor.gov.br e no Procon, sempre com as provas guardadas.",
-          ],
-        },
-      ],
-      quiz: {
-        sticker: { id: "mestre-do-modulo-4", min: 4 },
-        questions: [
-          { question: "O console de Nando custa R$ 2.500. Ele compra 4 jogos por ano a R$ 250 e paga uma assinatura online de R$ 40 por mês. Quanto o videogame custa no primeiro ano?", options: ["R$ 2.500", "R$ 3.500", "R$ 2.980", "R$ 3.980"], answer: 3, why: "R$ 2.500 do console + R$ 1.000 em jogos + R$ 480 de assinatura (12 × R$ 40) = R$ 3.980. Olhar só a etiqueta esconde o custo de ter o produto." },
-          { question: "Um biscoito tinha 200 g e passou a ter 160 g, pelos mesmos R$ 5. O que aconteceu com o preço?", options: ["Não mudou, porque o pacote continua custando R$ 5.", "Subiu 20%, a mesma redução que teve o peso.", "Subiu 25%: de R$ 2,50 para cerca de R$ 3,13 a cada 100 g.", "Caiu, porque o pacote menor custa menos para fabricar."], answer: 2, why: "R$ 5 ÷ 2 = R$ 2,50 a cada 100 g antes; R$ 5 ÷ 1,6 ≈ R$ 3,13 depois. O peso caiu 20%, mas o preço por grama subiu 25%. Por isso vale olhar o peso, não só o preço." },
-          { question: "A geladeira custa R$ 3.000 em 10 × R$ 300 sem juros, ou R$ 2.700 à vista. Vitória já tem os R$ 2.700 guardados, fora da reserva. Qual é a melhor escolha?", options: ["Pagar à vista: o parcelado custa R$ 300 a mais.", "Parcelar, porque sem juros o preço final é o mesmo.", "Parcelar e deixar os R$ 2.700 rendendo para cobrir a diferença.", "Tanto faz, já que as parcelas caberiam no orçamento dela."], answer: 0, why: "Com desconto à vista, o \"sem juros\" tem juros escondidos: R$ 300. Deixar o dinheiro rendendo não cobre isso, porque o saldo cai R$ 300 a cada mês e rende bem menos que 10% no período." },
-          { question: "A máquina de lavar de Sílvio parou com 2 meses de uso. Ele mandou para a assistência há 30 dias e ainda não consertaram. O que ele pode fazer?", options: ["Esperar o conserto, porque a lei não define prazo.", "Escolher entre troca, dinheiro de volta ou desconto no preço.", "Nada, porque a garantia legal é de só 30 dias.", "Pedir só um novo conserto, já que a troca não é prevista."], answer: 1, why: "Máquina de lavar é durável: são 90 dias para reclamar do defeito. Se o conserto não sai em 30 dias, o consumidor escolhe entre troca, dinheiro de volta ou abatimento." },
-          { question: "Caio comprou uma camiseta numa loja física. Ela não tem defeito, mas ele não gostou da cor. O que diz a lei?", options: ["Ele tem 7 dias para trocar, como em qualquer compra.", "Ele tem 30 dias para trocar, por ser um produto não durável.", "A loja é obrigada a trocar se ele apresentar a nota fiscal.", "A troca não é obrigatória: vale o que a loja prometeu."], answer: 3, why: "Os 7 dias valem para compras fora da loja, e os 30 ou 90 dias, para defeitos. Troca por gosto em loja física depende do que a loja prometeu, por isso vale perguntar antes." },
-        ],
-      },
-    },
-    {
-      title: "Poupança e investimentos",
+      title: "Reserva e investimentos",
       lessons: [
         {
           id: "reserva-de-emergencia",
@@ -954,25 +776,13 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
                     ],
                   },
                 },
-              ],
-            },
-            {
-              title: "Promessa boa demais",
-              body: [
-                {
-                  list: [
-                    "Rendimento garantido muito acima do mercado, como \"1% ao dia\" ou \"dobre em 3 meses\".",
-                    "Pressão para decidir rápido e pedido de Pix para pessoa física.",
-                    "Ganho que depende de trazer mais gente: é pirâmide, e os primeiros a receber pagam com o dinheiro dos novos.",
-                  ],
-                },
-                { box: "atencao", title: "Antes de investir", text: "Confira se a empresa é autorizada pelo Banco Central ou pela CVM, nos sites oficiais de cada um. Pirâmides costumam pagar direitinho no começo, e é assim que convencem mais gente. Não invista em nada que você não consegue explicar." },
+                { box: "atencao", title: "Promessa boa demais", text: "Rendimento garantido muito acima do mercado (\"1% ao dia\", \"dobre em 3 meses\"), pressa para decidir, Pix para pessoa física e ganho que depende de trazer mais gente são sinais de golpe ou pirâmide. Pirâmides pagam direitinho no começo, e é assim que convencem mais gente. Confira se a empresa é autorizada pelo Banco Central ou pela CVM e não invista em nada que você não consegue explicar." },
               ],
             },
             {
               title: "A ordem do seu plano",
               body: [
-                "Você já tem as peças: o diagnóstico da Aula 1, o orçamento da Aula 3, as metas da Aula 4 e a lista de dívidas da Aula 7. Falta a ordem:",
+                "Você já tem as peças: o diagnóstico da Aula 1, o orçamento da Aula 3, as metas da Aula 4 e a lista de dívidas da Aula 6. Falta a ordem:",
                 {
                   ordered: true,
                   list: [
@@ -1018,7 +828,7 @@ export const EDUCACAO_FINANCEIRA: CourseContent = {
         },
       ],
       quiz: {
-        sticker: { id: "mestre-do-modulo-5", min: 5 },
+        sticker: { id: "mestre-do-modulo-4", min: 5 },
         questions: [
           { question: "Qual destes gastos é um bom motivo para usar a reserva de emergência?", options: ["O IPVA que vence em janeiro.", "Uma TV pela metade do preço na Black Friday.", "O conserto da moto que Rafa usa para trabalhar.", "O presente de aniversário da mãe, no mês que vem."], answer: 2, why: "A reserva é para gastos necessários e imprevistos. O IPVA e o presente são previsíveis e entram no orçamento; a TV é uma oportunidade, não uma emergência." },
           { question: "Duda vai começar a reserva de emergência. Qual destas opções atende ao que a aula pede para a reserva?", options: ["Um CDB que só pode ser resgatado daqui a 3 anos, porque rende mais.", "Ações de empresas grandes, que costumam se recuperar das quedas.", "Criptomoedas, que podem ser vendidas a qualquer hora do dia.", "Um CDB com liquidez diária, de um banco coberto pelo FGC."], answer: 3, why: "A reserva pede segurança e resgate rápido. O CDB de 3 anos prende o dinheiro; ações e criptomoedas podem estar em queda justo no dia do imprevisto." },

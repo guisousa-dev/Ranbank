@@ -462,10 +462,10 @@ test("Foundation lessons follow one standard and open over the catalog", async (
   assert.match(notebook, /localStorage\.setItem\(storageKey\(courseId\)/);
   assert.match(notebookCss, /html\[data-site-theme="light"\] \.fc-lesson\.nb-desk \{/);
   assert.match(notebookCss, /prefers-reduced-motion: reduce/);
-  // Educação financeira (enxuta): 11 aulas, quiz curto por módulo, as ferramentas do próprio curso e nenhum "separar em dois grupos".
+  // Educação financeira (enxuta): 4 módulos e 8 aulas, quiz curto por módulo, as ferramentas do próprio curso e nenhum "separar em dois grupos".
   // A prova tem pelo menos 2 perguntas por módulo, e cada referência aponta para um tópico que existe na aula citada.
   const finance = Object.values(await import(new URL("../app/foundation-content/educacao-financeira.ts", import.meta.url).href))[0];
-  assert.deepEqual(finance.modules.map((module) => module.lessons.length), [2, 2, 3, 2, 2]);
+  assert.deepEqual(finance.modules.map((module) => module.lessons.length), [2, 2, 2, 2]);
   const financeLessons = finance.modules.flatMap((module) => module.lessons);
   for (let index = 0; index < finance.modules.length; index++) assert.ok(finance.quiz.filter((question) => question.module === index).length >= 2, `prova: módulo ${index + 1}`);
   for (const question of finance.quiz) {
@@ -483,6 +483,8 @@ test("Foundation lessons follow one standard and open over the catalog", async (
   for (const tool of ["diagnostico-financeiro", "gasto-formiga", "prioridades", "simulacao-lia", "orcamento", "parcelas", "comparador", "juros-compostos"]) assert.match(financeText, new RegExp(`tool: "${tool}"`), tool);
   const financeStickers = new Set(finance.stickers.map((sticker) => sticker.id));
   for (const [, id] of financeText.matchAll(/sticker: \{ id: "([a-z0-9-]+)"/g)) assert.ok(financeStickers.has(id), `figurinha ${id}`);
+  for (const [text, number] of financeText.matchAll(/Aulas? (\d+)/g)) assert.ok(Number(number) <= financeLessons.length, `aula que não existe: ${text}`);
+  for (const [text, number] of financeText.matchAll(/Módulo (\d+)/g)) assert.ok(Number(number) <= finance.modules.length, `módulo que não existe: ${text}`);
   // Primeiros socorros: 4 módulos com quiz, prova com todos os módulos e as figurinhas que as aulas dão existem na capa.
   const firstAid = Object.values(await import(new URL("../app/foundation-content/primeiros-socorros.ts", import.meta.url).href))[0];
   assert.deepEqual(firstAid.modules.map((module) => module.lessons.length), [2, 2, 3, 4]);

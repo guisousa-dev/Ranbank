@@ -421,7 +421,7 @@ const AREAS = [
   { name: "Planejamento", low: "As contas chegam de surpresa e não há metas definidas. Veja as Aulas 3 e 4.", mid: "Existe planejamento, mas nem sempre ele é seguido.", high: "Você antecipa compromissos e tem objetivos claros." },
   { name: "Controle de impulsos", low: "Compras não planejadas pesam no mês. Estude a Aula 1 e a simulação da Aula 2.", mid: "Alguns impulsos aparecem, principalmente em promoções.", high: "Você costuma pensar antes de comprar." },
   { name: "Emoções e dinheiro", low: "Gastar pode estar servindo como alívio. A Aula 1 traz alternativas.", mid: "Às vezes a emoção decide por você.", high: "Você lida com o dinheiro com mais tranquilidade." },
-  { name: "Influência social", low: "A comparação e os convites pesam nas escolhas. Veja a Aula 2.", mid: "Você sente a pressão, mas às vezes consegue dizer não.", high: "Você decide pelo seu orçamento, não pelo dos outros." },
+  { name: "Influência social", low: "A comparação e os convites pesam nas escolhas. Veja a Aula 4.", mid: "Você sente a pressão, mas às vezes consegue dizer não.", high: "Você decide pelo seu orçamento, não pelo dos outros." },
 ];
 const BANDS = [
   { max: 8, name: "Começando a jornada", text: "Muitas decisões ainda acontecem no automático. Ótimo momento para começar: pequenos ajustes já trazem clareza nas primeiras semanas." },
