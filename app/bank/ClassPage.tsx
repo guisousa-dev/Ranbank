@@ -3,6 +3,7 @@
 // Turma: o professor cuida do caixa da turma; a carteira de cada aluno é a própria conta dele.
 import { useState } from "react";
 import { BkLoading } from "./BkSheet";
+import { BillSheet } from "./BillTicket";
 import { BillStatus, FormSheet, MoneyField, Movements, asCents, brl, callBank, dayFromNow, lateNote, readCents, shortDate, useBankData, type BillView, type Movement } from "./moneyUi";
 
 type List = {
@@ -125,7 +126,7 @@ function ClassRoom({ id, signal, onBack, onChanged }: { id: number; signal: numb
   );
 }
 
-type TeacherDialog = "reward" | "bill" | "item" | "month" | { item: Item } | null;
+type TeacherDialog = "reward" | "bill" | "item" | "month" | { item: Item } | { view: BillView } | null;
 
 function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promise<void>; onBack: () => void }) {
   const { notice, done, act } = useActions(load);
@@ -185,14 +186,15 @@ function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promis
           : <p className="bk-muted">Coloque privilégios, como “escolher o tema”, ou uma dica para a prova.</p>}
       </section>
       <section className="bk-panel"><h2 className="bk-panel-title">Caixa da turma</h2>{room.openBills.count > 0 && <p className="bk-note">{room.openBills.count} {room.openBills.count === 1 ? "boleto aberto" : "boletos abertos"}, somando {brl(room.openBills.total)}.</p>}
-        {room.bills.length > 0 && <ul className="bk-rows">{room.bills.map((bill) => <li key={bill.id}><div><strong>{bill.description}</strong><small>{bill.payer ?? ""} · {brl(bill.total)} · vence {shortDate(bill.dueDate)}</small></div><button className="bk-mini-btn" onClick={() => { if (window.confirm(`Apagar o boleto "${bill.description}"? O aluno não vai mais precisar pagar.`)) void act(`${base}/boletos/${bill.id}`, "DELETE", {}); }}>Apagar</button></li>)}</ul>}
+        {room.bills.length > 0 && <ul className="bk-rows">{room.bills.map((bill) => <li key={bill.id}><div><button type="button" className="bk-row-title" onClick={() => setDialog({ view: bill })}><strong>{bill.description}</strong></button><small>{bill.payer ?? ""} · {brl(bill.total)} · vence {shortDate(bill.dueDate)}</small></div><button className="bk-mini-btn" onClick={() => { if (window.confirm(`Apagar o boleto "${bill.description}"? O aluno não vai mais precisar pagar.`)) void act(`${base}/boletos/${bill.id}`, "DELETE", {}); }}>Apagar</button></li>)}</ul>}
         <Movements items={room.transactions} /></section>
     </div>
 
     {dialog === "reward" && <Reward base={base} members={chosen} treasury={room.treasury} onClose={close} onDone={async (message) => { setPicked([]); await done(message); }} />}
     {dialog === "bill" && <ClassBill base={base} members={chosen} onClose={close} onDone={async (message) => { setPicked([]); await done(message); }} />}
     {dialog === "item" && <NewItem base={base} onClose={close} onDone={done} />}
-    {dialog && typeof dialog === "object" && <OneValue title={`Preço de “${dialog.item.title}”`} action="Mudar preço" start={asCents(dialog.item.price)} onClose={close} onSubmit={async (price) => { await done((await callBank(`${base}/itens/${dialog.item.id}`, "PATCH", { price })).message ?? ""); }} />}
+    {dialog && typeof dialog === "object" && "view" in dialog && <BillSheet bill={dialog.view} onClose={close} />}
+    {dialog && typeof dialog === "object" && "item" in dialog && <OneValue title={`Preço de “${dialog.item.title}”`} action="Mudar preço" start={asCents(dialog.item.price)} onClose={close} onSubmit={async (price) => { await done((await callBank(`${base}/itens/${dialog.item.id}`, "PATCH", { price })).message ?? ""); }} />}
     {dialog === "month" && <FormSheet title="Passar 1 mês" action="Passar 1 mês" onClose={close} onSubmit={async () => { await done((await callBank(`${base}/avancar`, "POST", {})).message ?? ""); }}><p className="bk-lead">A turma avança 30 dias: os cofrinhos rendem e os boletos abertos podem vencer, com multa e juros. Não dá para voltar.</p></FormSheet>}
   </>;
 }
@@ -238,7 +240,7 @@ function OneValue({ title, action, note, start = "", onClose, onSubmit }: { titl
 
 function StudentRoom({ room, load, onBack }: { room: Student; load: () => Promise<void>; onBack: () => void }) {
   const { notice, done } = useActions(load);
-  const [dialog, setDialog] = useState<"save" | "take" | { item: Item } | { bill: BillView } | null>(null);
+  const [dialog, setDialog] = useState<"save" | "take" | { item: Item } | { bill: BillView } | { view: BillView } | null>(null);
   const base = `/turmas/${room.id}`;
   const close = () => setDialog(null);
   const open = room.bills.filter((bill) => bill.status === "ABERTO");
@@ -263,7 +265,7 @@ function StudentRoom({ room, load, onBack }: { room: Student; load: () => Promis
         {room.items.length ? <ul className="bk-rows">{room.items.map((item) => { const full = item.exam ? hinted.has(item.exam.toLowerCase()) : item.perStudent !== null && item.bought >= item.perStudent; return <li key={item.id}><div><strong>{item.title}</strong><small>{LEVELS[item.level] ?? item.level}{item.exam ? " · uma por prova" : item.perStudent ? ` · ${item.bought} de ${item.perStudent}` : ""}</small></div><button className="bk-mini-btn is-strong" disabled={full || room.overdue > 0 || item.price > room.balance} onClick={() => setDialog({ item })}>{full ? "Já usou" : brl(item.price)}</button></li>; })}</ul> : <p className="bk-muted">A lojinha está vazia.</p>}
       </section>
       <section className="bk-panel"><h2 className="bk-panel-title">Boletos</h2>
-        {room.bills.length ? <ul className="bk-rows">{room.bills.map((bill) => <li key={bill.id}><div><strong>{bill.description}</strong><small>{brl(bill.total)}{lateNote(bill) ? ` · ${lateNote(bill)}` : ""}</small><span><BillStatus bill={bill} /></span></div>{bill.status === "ABERTO" && <button className="bk-mini-btn is-strong" onClick={() => setDialog({ bill })}>Pagar</button>}</li>)}</ul> : <p className="bk-muted">Nenhum boleto.</p>}
+        {room.bills.length ? <ul className="bk-rows">{room.bills.map((bill) => <li key={bill.id}><div><button type="button" className="bk-row-title" onClick={() => setDialog({ view: bill })}><strong>{bill.description}</strong></button><small>{brl(bill.total)}{lateNote(bill) ? ` · ${lateNote(bill)}` : ""}</small><span><BillStatus bill={bill} /></span></div>{bill.status === "ABERTO" && <button className="bk-mini-btn is-strong" onClick={() => setDialog({ bill })}>Pagar</button>}</li>)}</ul> : <p className="bk-muted">Nenhum boleto.</p>}
         {open.length > 1 && <small className="bk-muted">Pague primeiro o que vence antes.</small>}
       </section>
       <section className="bk-panel"><h2 className="bk-panel-title">Minhas compras</h2>
@@ -274,6 +276,7 @@ function StudentRoom({ room, load, onBack }: { room: Student; load: () => Promis
     <button className="bk-mini-btn is-danger fam-fit" onClick={() => { void leave(); }}>Sair da turma</button>
     {(dialog === "save" || dialog === "take") && <OneValue title={dialog === "save" ? "Guardar no cofrinho" : "Resgatar do cofrinho"} action={dialog === "save" ? "Guardar" : "Resgatar"} note={dialog === "save" ? `Você tem ${brl(room.balance)} na carteira.` : `Você tem ${brl(room.savings)} guardados.`} onClose={close} onSubmit={async (amount) => { await done((await callBank(`${base}/guardar`, "POST", { amount, direction: dialog === "save" ? "guardar" : "resgatar" })).message ?? ""); }} />}
     {dialog && typeof dialog === "object" && "item" in dialog && <FormSheet title={dialog.item.title} action={`Comprar por ${brl(dialog.item.price)}`} onClose={close} onSubmit={async () => { await done((await callBank(`${base}/comprar`, "POST", { itemId: dialog.item.id, expectedPrice: dialog.item.price })).message ?? ""); }}><p className="bk-lead">Você tem {brl(room.balance)} e fica com {brl(room.balance - dialog.item.price)}. Vale a pena agora ou é melhor guardar?</p></FormSheet>}
+    {dialog && typeof dialog === "object" && "view" in dialog && <BillSheet bill={dialog.view} onClose={close} onPay={() => setDialog({ bill: dialog.view })} />}
     {dialog && typeof dialog === "object" && "bill" in dialog && <FormSheet title={dialog.bill.description} action={`Pagar ${brl(dialog.bill.total)}`} onClose={close} onSubmit={async () => { await done((await callBank(`${base}/pagar`, "POST", { code: dialog.bill.code, expectedAmount: dialog.bill.total })).message ?? "Boleto pago."); }}><p className="bk-lead">{lateNote(dialog.bill) || `Vence em ${shortDate(dialog.bill.dueDate)}.`} Você tem {brl(room.balance)}.</p></FormSheet>}
   </>;
 }
