@@ -1,7 +1,7 @@
 // Ícones do banco. Usados no app (app/page.tsx) e na maquete do celular no topo do site (HeroBankPhone.tsx).
 import type { ReactNode } from "react";
 
-export type BankIconName = "home" | "pix" | "statement" | "card" | "shield" | "spark" | "bell" | "sun" | "moon" | "eye" | "eyeOff" | "pay" | "transfer" | "schedule" | "chevron" | "help" | "logout" | "chart" | "device" | "cloud" | "leaf" | "brain" | "automation" | "lock" | "user" | "key";
+export type BankIconName = "home" | "pix" | "statement" | "card" | "shield" | "spark" | "bell" | "sun" | "moon" | "eye" | "eyeOff" | "pay" | "transfer" | "schedule" | "chevron" | "help" | "logout" | "chart" | "device" | "cloud" | "leaf" | "brain" | "automation" | "lock" | "user" | "key" | "family" | "class";
 
 export function BankIcon({ name, size = 20 }: { name: BankIconName; size?: number }) {
   const common = { width: size, height: size, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", strokeWidth: 1.8, strokeLinecap: "round" as const, strokeLinejoin: "round" as const, "aria-hidden": true };
@@ -31,6 +31,8 @@ export function BankIcon({ name, size = 20 }: { name: BankIconName; size?: numbe
     automation: <><path d="M4 7h11M12 4l3 3-3 3M20 17H9M12 14l-3 3 3 3"/><circle cx="4" cy="17" r="1"/><circle cx="20" cy="7" r="1"/></>,
     lock: <><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></>,
     user: <><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></>,
+    family: <><circle cx="8" cy="8" r="3.2"/><path d="M2 20a6 6 0 0 1 12 0"/><circle cx="17.5" cy="12" r="2.4"/><path d="M14.5 20a4 4 0 0 1 7.5 0"/></>,
+    class: <><path d="m2 9 10-5 10 5-10 5L2 9Z"/><path d="M6 11.5V16c3 3 9 3 12 0v-4.5M22 9v6"/></>,
     key: <><circle cx="8" cy="15" r="4"/><path d="m10.8 12.2 8.7-8.7M16 7l2.5 2.5M18.5 4.5 21 7"/></>,
   };
   return <svg {...common}>{paths[name]}</svg>;

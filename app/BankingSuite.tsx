@@ -4,19 +4,23 @@
 import { CardArt } from "./bank/CardCatalog";
 import type { OwnCard } from "./bank/cards";
 import { apiFetch } from "./bank/api";
+import BillsPanel from "./bank/BillsPanel";
 import { useEffect, useMemo, useState } from "react";
 import { sortTransactionsNewestFirst, transactionDescription, type TransactionView } from "./bank/transactionFormatting";
 
 export type BankingTab = "statement" | "bill" | "schedule" | "card" | "savings";
 
 type StatementItem = TransactionView;
-type ScheduleItem = { id: number; kind: string; recipient: string; amount: number; scheduledDate: string; status: string };
+type ScheduleItem = { id: number; kind: string; recipient: string; amount: number; scheduledDate: string; status: string; reason?: string | null };
+const SCHEDULE_STATUS: Record<string, string> = { AGENDADO: "Agendado", CONCLUIDO: "Enviado", FALHOU: "Não enviado", CANCELADO: "Cancelado", EXPIRADO: "Expirado" };
 type BankingOverview = {
   customerName: string;
   cardLastFour: string;
   balance: number;
   savingsBalance: number;
   savingsGoal: number;
+  savings?: { rate: number; accrued: number; total: number; nextPayout: string | null };
+  overdue?: number;
   card: { blocked: boolean; limit: number; spent: number; available: number };
   statement: StatementItem[];
   schedules: ScheduleItem[];
@@ -80,7 +84,6 @@ export default function BankingSuite({
   const [search, setSearch] = useState("");
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [statementType, setStatementType] = useState<"all" | "credit" | "debit">("all");
-  const [bill, setBill] = useState({ barcode: "", payee: "", amount: "", pin: "" });
   const [schedule, setSchedule] = useState({ pixKey: "", amount: "", date: "", pin: "" });
   const [savings, setSavings] = useState({ amount: "", pin: "" });
   const [limit, setLimit] = useState<{ value: number | null; pin: string }>({ value: null, pin: "" });
@@ -155,17 +158,6 @@ export default function BankingSuite({
 
   if (!open) return null;
 
-  const submitBill = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const ok = await perform("/banking/bills", "POST", {
-      barcode: bill.barcode,
-      payee: bill.payee,
-      amount: parseMoneyInput(bill.amount),
-      transactionPin: bill.pin,
-    }, "Boleto pago e comprovante gerado.");
-    if (ok) setBill({ barcode: "", payee: "", amount: "", pin: "" });
-  };
-
   const submitSchedule = async (event: React.FormEvent) => {
     event.preventDefault();
     const ok = await perform("/banking/schedules", "POST", {
@@ -227,18 +219,7 @@ export default function BankingSuite({
             </div>
           )}
 
-          {tab === "bill" && (
-            <div className="banking-operation">
-              <div className="operation-copy"><span>BOLETO BANCÁRIO</span><h3>Pague com validação em duas etapas.</h3><p>Conferimos o código, quem recebe, o saldo e a sua senha antes de pagar.</p><div className="operation-flow"><b>1</b><i/><b>2</b><i/><b>3</b><span>Leitura</span><span>Validação</span><span>Comprovante</span></div></div>
-              <form onSubmit={submitBill}>
-                <label>Código de barras<input value={bill.barcode} onChange={(event) => setBill({ ...bill, barcode: event.target.value.replace(/\D/g, "").slice(0, 48) })} inputMode="numeric" placeholder="44 a 48 dígitos" required /></label>
-                <label>Beneficiário<input value={bill.payee} onChange={(event) => setBill({ ...bill, payee: event.target.value })} placeholder="Ex.: Companhia de energia" required /></label>
-                <div className="split-fields"><label>Valor<input value={bill.amount} onChange={(event) => setBill({ ...bill, amount: maskMoney(event.target.value) })} inputMode="numeric" placeholder="R$ 0,00" required /></label><label>Senha de 4 dígitos<input type="password" value={bill.pin} onChange={(event) => setBill({ ...bill, pin: event.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" placeholder="••••" required /></label></div>
-                <button disabled={working || bill.pin.length !== 4}>{working ? "Validando…" : "Pagar boleto"}</button>
-
-              </form>
-            </div>
-          )}
+          {tab === "bill" && <BillsPanel onPaid={(paid, message) => { setSuccess(message); if (paid) setReceipt(paid); void loadOverview(); onChanged(); }} />}
 
           {tab === "schedule" && (
             <div className="schedule-view">
@@ -251,7 +232,7 @@ export default function BankingSuite({
                   <button disabled={working || schedule.pin.length !== 4}>{working ? "Agendando…" : "Confirmar agendamento"}</button>
                 </form>
               </div>
-              <div className="scheduled-list"><div className="banking-section-heading"><div><span>PRÓXIMOS</span><h3>Agendamentos</h3></div></div>{overview?.schedules.map((item) => <article key={item.id}><b>◷</b><div><strong>{item.kind} para {item.recipient}</strong><small>{new Date(`${item.scheduledDate}T12:00:00`).toLocaleDateString("pt-BR", { dateStyle: "long" })}</small></div><span>{money.format(item.amount)}<small>{item.status}</small></span></article>)}{!overview?.schedules.length && <p className="empty-banking">Nenhum pagamento agendado.</p>}</div>
+              <div className="scheduled-list"><div className="banking-section-heading"><div><span>PRÓXIMOS</span><h3>Agendamentos</h3></div></div>{overview?.schedules.map((item) => <article key={item.id}><b>◷</b><div><strong>{item.kind} para {item.recipient}</strong><small>{new Date(`${item.scheduledDate}T12:00:00`).toLocaleDateString("pt-BR", { dateStyle: "long" })} · {SCHEDULE_STATUS[item.status] ?? item.status}{item.reason ? ` · ${item.reason}` : ""}</small></div><span>{money.format(item.amount)}</span>{item.status === "AGENDADO" && <button type="button" className="bk-mini-btn" disabled={working} onClick={() => perform(`/banking/schedules/${item.id}`, "DELETE", undefined, "Agendamento cancelado.")}>Cancelar</button>}</article>)}{!overview?.schedules.length && <p className="empty-banking">Nenhum pagamento agendado.</p>}</div>
             </div>
           )}
 
@@ -270,6 +251,7 @@ export default function BankingSuite({
                   return (
                     <form className="limit-form" onSubmit={async (event) => { event.preventDefault(); const ok = await perform("/banking/card/limit", "PUT", { limit: chosen, transactionPin: limit.pin }, "Novo limite definido."); if (ok) setLimit({ value: null, pin: "" }); }}>
                       <h4>Ajustar limite</h4>
+                      {(overview.overdue ?? 0) > 0 && <p className="banking-message error">Você tem {money.format(overview.overdue ?? 0)} em boletos vencidos. O limite só pode diminuir até você pagar.</p>}
                       <div className="limit-slider">
                         <div className="limit-slider-value"><strong>{money.format(chosen)}</strong><small>{changed ? `Antes: ${money.format(overview.card.limit)}` : "Limite atual"}</small></div>
                         <input type="range" min={minLimit} max={LIMIT_MAX[ownCard]} step={LIMIT_STEP} value={Math.min(LIMIT_MAX[ownCard], Math.max(minLimit, chosen))} onChange={(event) => setLimit({ ...limit, value: Number(event.target.value) })} aria-label="Novo limite do cartão" />
@@ -287,7 +269,7 @@ export default function BankingSuite({
           {tab === "savings" && overview && (
             <div className="savings-center">
               <div className="savings-hero"><div><span>COFRINHO</span><strong>{money.format(overview.savingsBalance)}</strong><small>Meta: {money.format(overview.savingsGoal)}</small></div><div className="savings-ring" style={{ "--progress": `${Math.min(100, overview.savingsBalance / overview.savingsGoal * 100)}%` } as React.CSSProperties}><b>{Math.round(Math.min(100, overview.savingsBalance / overview.savingsGoal * 100))}%</b></div></div>
-              <div className="savings-grid"><article><span>Rendimento projetado</span><strong>{money.format(overview.savingsBalance * 0.0105)}</strong><small>Estimativa para um mês (1,05%)</small></article><article><span>Disponível na conta</span><strong>{money.format(overview.balance)}</strong><small>Para transferir ao cofrinho</small></article></div>
+              <div className="savings-grid"><article><span>Rende em um mês</span><strong>{money.format(overview.savingsBalance * (overview.savings?.rate ?? 1.05) / 100)}</strong><small>{(overview.savings?.rate ?? 1.05).toLocaleString("pt-BR")}% ao mês, creditado a cada 30 dias</small></article>{overview.savings && <article><span>Já rendeu</span><strong>{money.format(overview.savings.total)}</strong><small>{overview.savings.nextPayout ? `Próximo crédito em ${new Date(`${overview.savings.nextPayout}T12:00:00`).toLocaleDateString("pt-BR")}` : ""}{overview.savings.accrued > 0 ? ` · ${money.format(overview.savings.accrued)} a receber` : ""}</small></article>}<article><span>Disponível na conta</span><strong>{money.format(overview.balance)}</strong><small>Para transferir ao cofrinho</small></article></div>
               <div className="savings-form"><div><span>COFRINHO</span><h3>Guardar ou resgatar</h3><p>Separe dinheiro para um objetivo e resgate quando precisar.</p></div><form onSubmit={(event) => event.preventDefault()}><div className="split-fields"><label>Valor<input value={savings.amount} onChange={(event) => setSavings({ ...savings, amount: maskMoney(event.target.value) })} inputMode="numeric" placeholder="R$ 0,00" /></label><label>PIN<input type="password" value={savings.pin} onChange={(event) => setSavings({ ...savings, pin: event.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" placeholder="••••" /></label></div><div><button disabled={working || savings.pin.length !== 4} onClick={() => moveSavings("deposit")}>Guardar</button><button className="secondary" disabled={working || savings.pin.length !== 4} onClick={() => moveSavings("withdraw")}>Resgatar</button></div></form></div>
             </div>
           )}

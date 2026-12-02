@@ -20,6 +20,8 @@ import { transactionDescription, type TransactionView } from "./bank/transaction
 const BankingSuite = lazy(() => import("./BankingSuite"));
 const InnovationHub = lazy(() => import("./InnovationHub"));
 const AccountManagementModal = lazy(() => import("./bank/AccountManagementModal"));
+const FamilyPage = lazy(() => import("./bank/FamilyPage"));
+const ClassPage = lazy(() => import("./bank/ClassPage"));
 const PixKeysModal = lazy(() => import("./bank/PixKeysModal"));
 
 type DashboardData = {
@@ -70,6 +72,8 @@ type BankNotification = { id: number; type: string; title: string; message: stri
 // Os servidores mandam "R$ 50.00"; na tela mostramos "R$ 50,00".
 const formatNoticeMoney = (text: string) => text.replace(/R\$ ?(\d+(?:\.\d{1,2})?)(?!\d)/g, (_, value: string) => new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(Number(value)));
 const NOTICE_CHECK_MS = 5000;
+// Avisos que aparecem na hora, por cima da tela. Os outros ficam só no sino.
+const POPUP_NOTICES = new Set(["PIX_RECEIVED", "FAMILY_ASK", "FAMILY", "CLASS", "BILL", "SAVINGS", "SCHEDULE"]);
 type PixReceipt = { transferId: string; transactionId: number; status: string; amount: number; timestamp: string; recipientName: string; recipientAccount: string; maskedPixKey: string; idempotencyKey: string };
 type FlowExecution = { id: string; flowType: string; triggerType: string; referenceId?: string; status: string; startedAt: string; completedAt?: string; steps: AutomationRun["steps"] };
 type AdminInsights = { generatedAt: string; totalAccounts: number; activeAccounts: number; totalDeposits: number; totalTransactions: number; transactionVolume: number; pixTransfers: number; unreadNotifications: number; flowExecutions: number };
@@ -122,7 +126,7 @@ export default function Home() {
   const [authMode, setAuthMode] = useState<AuthMode>("login");
   const [signup, setSignup] = useState({ customerName: "", documentId: "", email: "", phoneNumber: "", accessPin: "", transactionPin: "" });
   const [recovery, setRecovery] = useState({ identification: "", email: "", transactionPin: "", newAccessPin: "" });
-  const [screen, updateScreen] = useState<"dashboard" | "account" | "cards" | "pix" | "statement" | "security" | "lab" | "services">("dashboard");
+  const [screen, updateScreen] = useState<"dashboard" | "account" | "cards" | "pix" | "statement" | "security" | "lab" | "services" | "family" | "classes">("dashboard");
   const setScreen = (next: typeof screen) => {
     updateScreen(next);
     const url = new URL(window.location.href);
@@ -133,7 +137,7 @@ export default function Home() {
   useEffect(() => {
     const sync = () => {
       const requested = new URLSearchParams(window.location.search).get("aba");
-      const allowed = ["dashboard", "account", "cards", "pix", "statement", "security", "lab", "services"];
+      const allowed = ["dashboard", "account", "cards", "pix", "statement", "security", "lab", "services", "family", "classes"];
       updateScreen(allowed.includes(requested ?? "") ? requested as typeof screen : "dashboard");
     };
     const timer = window.setTimeout(sync, 0);
@@ -151,6 +155,8 @@ export default function Home() {
   const reloadDashboard = useRef<() => Promise<void>>(async () => undefined);
   const [lab, setLab] = useState<LabId | null>(null);
   const [raniTick, setRaniTick] = useState(0);
+  const [noticeTick, setNoticeTick] = useState(0);
+  const [pixAsked, setPixAsked] = useState("");
 
   const [pixKey, setPixKey] = useState("");
   const [amount, setAmount] = useState("");
@@ -278,11 +284,12 @@ export default function Home() {
         if (!active || !response.ok) return;
         const list = await response.json() as BankNotification[];
         const seen = seenNotices.current;
-        const received = seen ? list.filter((notice) => !seen.has(notice.id) && notice.type === "PIX_RECEIVED") : [];
+        const received = seen ? list.filter((notice) => !seen.has(notice.id) && POPUP_NOTICES.has(notice.type)) : [];
         seenNotices.current = new Set(list.map((notice) => notice.id));
         setNotifications(list);
         if (received.length) {
           setIncomingPix(received[0]);
+          setNoticeTick((tick) => tick + 1);
           void reloadDashboard.current();
         }
       } catch {
@@ -483,11 +490,13 @@ export default function Home() {
         const error = await response.json().catch(() => ({ message: "Não foi possível registrar o Pix." }));
         throw new Error(error.message);
       }
-      const receipt: PixReceipt = await response.json();
+      const receipt: PixReceipt & { pendingApproval?: boolean; message?: string } = await response.json();
       await loadDashboard();
       setPixStatus("success");
       setTransactionPin("");
-      setPixReceipt(receipt);
+      // Na conta da criança, um valor acima da regra vira um pedido ao responsável.
+      if (receipt.pendingApproval) setPixAsked(receipt.message ?? "Pedido enviado.");
+      else { setPixAsked(""); setPixReceipt(receipt); }
 
       setPixStatus("idle");
       setPixStep("details");
@@ -603,6 +612,7 @@ export default function Home() {
   }
 
   const firstName = data.customerName.split(" ")[0];
+  const isChild = data.role === "CHILD";
   const ownCard = ownCardFor(data.account);
   const initials = (authUser?.customerName ?? data.customerName).split(/\s+/).map((part) => part[0]).slice(0,2).join("").toUpperCase() || "RB";
   const shown = (value: number) => balanceVisible ? money.format(value) : "R$ ••••";
@@ -620,8 +630,10 @@ export default function Home() {
           <button className={screen === "dashboard" ? "active" : ""} onClick={() => setScreen("dashboard")}><BankIcon name="home" /> Início</button>
           <button className={screen === "pix" ? "active" : ""} onClick={openPix}><BankIcon name="pix" /> Pix</button>
           <button className={screen === "statement" ? "active" : ""} onClick={() => openBanking("statement")}><BankIcon name="statement" /> Extrato</button>
-          <button className={screen === "cards" ? "active" : ""} onClick={() => setScreen("cards")}><BankIcon name="card" /> Carteira</button>
+          {!isChild && <button className={screen === "cards" ? "active" : ""} onClick={() => setScreen("cards")}><BankIcon name="card" /> Carteira</button>}
           <button className={screen === "services" ? "active" : ""} onClick={() => openBanking("bill")}><BankIcon name="pay" /> Pagar e guardar</button>
+          <button className={screen === "family" ? "active" : ""} onClick={() => setScreen("family")}><BankIcon name="family" /> {isChild ? "Meu dinheiro" : "Família"}</button>
+          <button className={screen === "classes" ? "active" : ""} onClick={() => setScreen("classes")}><BankIcon name="class" /> Turmas</button>
           <small>Proteção</small>
           <button className={screen === "security" ? "active" : ""} onClick={() => setScreen("security")}><BankIcon name="shield" /> Segurança</button>
           <small>Conheça</small>
@@ -683,17 +695,19 @@ export default function Home() {
             </section>
 
             <div className="bk-home-side">
-              <section className="bk-block bk-area-card" aria-label={ownCard === "ecocard" ? "Cartão Ecocard" : "Cartão RanBank"}>
+              {!isChild && <section className="bk-block bk-area-card" aria-label={ownCard === "ecocard" ? "Cartão Ecocard" : "Cartão RanBank"}>
                 <button className="bk-row" onClick={() => setScreen("cards")}><span>{ownCard === "ecocard" ? "Cartão Ecocard" : "Cartão RanBank"} {data.card.blocked && <em className="bk-tag is-warn">Bloqueado</em>}</span><BankIcon name="chevron" size={18} /></button>
                 <small className="bk-muted">Fatura atual</small>
                 <strong className="bk-amount">{shown(data.card.spent)}</strong>
                 <div className="bk-meter" aria-hidden="true"><i style={{ width: `${cardUsage}%` }} /></div>
                 <small className="bk-muted">Limite disponível de {shown(data.card.available)}</small>
-              </section>
+              </section>}
 
               <aside className="bk-discover bk-area-discover bank-project-menu-v2" aria-label="Conheça o projeto RanBank">
                 <h2>Explore o RanBank</h2>
                 <div>
+                  <button onClick={() => setScreen("family")}><span><BankIcon name="family" /></span><strong>{isChild ? "Meu dinheiro" : "Família"}</strong><small>{isChild ? "Potes, tarefas e pedidos" : "Conta de pais e filhos"}</small></button>
+                  <button onClick={() => setScreen("classes")}><span><BankIcon name="class" /></span><strong>Turmas</strong><small>A economia da sala de aula</small></button>
                   <button onClick={() => setScreen("security")}><span><BankIcon name="shield" /></span><strong>Segurança</strong><small>Como a conta é protegida</small></button>
                   <button onClick={() => setScreen("lab")}><span><BankIcon name="spark" /></span><strong>Como o banco funciona</strong><small>A tecnologia por trás</small></button>
                   <button onClick={openRani}><span className="bk-discover-ran"><img src="/images/ran-assistente-humana.png" alt="" /></span><strong>Fale com a Rani</strong><small>Dúvidas em palavras simples</small></button>
@@ -708,6 +722,7 @@ export default function Home() {
             <header className="bk-page-head"><h1>Pix</h1><p>Envie dinheiro na hora para outra conta RanBank.</p></header>
             <div className="bk-pix-grid">
               <div className="bk-pix-main">
+                {pixAsked && <p className="bk-success" role="status">{pixAsked}</p>}
                 {pixStep === "details" && <>
                   <section className="bk-panel" aria-labelledby="pix-title">
                     <h2 id="pix-title" className="bk-panel-title">Enviar um Pix</h2>
@@ -776,6 +791,10 @@ export default function Home() {
           <div className="bk-page"><header className="bk-page-head"><h1>{screen === "cards" ? "Carteira" : "Extrato"}</h1><p>{screen === "cards" ? `Escolha um cartão para ver os detalhes. Na sua conta, o liberado é o ${OWN_CARD_NAME[ownCard]}.` : "Todas as entradas e saídas da sua conta."}</p></header><CardCatalog key={ownCard} own={ownCard} enabled={screen === "cards"}><Suspense fallback={<p className="bk-muted">Carregando…</p>}><BankingSuite key={`${screen}-${raniTick}`} ownCard={ownCard} open embedded initialTab={screen === "cards" ? "card" : "statement"} onClose={() => setScreen("account")} onChanged={loadDashboard}/></Suspense></CardCatalog></div>
         ) : screen === "services" ? (
           <div className="bk-page"><header className="bk-page-head"><h1>Pagar e guardar</h1><p>Boletos, agendamentos e o seu cofrinho.</p></header><Suspense fallback={<p className="bk-muted">Carregando…</p>}><BankingSuite key={bankingTab} open embedded initialTab={bankingTab === "statement" || bankingTab === "card" ? "bill" : bankingTab} onClose={() => setScreen("account")} onChanged={loadDashboard}/></Suspense></div>
+        ) : screen === "family" ? (
+          <Suspense fallback={<p className="bk-muted">Carregando…</p>}><FamilyPage key={data.account} signal={noticeTick} onChanged={loadDashboard} onSavings={() => openBanking("savings")} onBills={() => openBanking("bill")} /></Suspense>
+        ) : screen === "classes" ? (
+          <Suspense fallback={<p className="bk-muted">Carregando…</p>}><ClassPage key={data.account} signal={noticeTick} onChanged={loadDashboard} /></Suspense>
         ) : screen === "security" ? (
           <SecuritySectionPage
             transactions={data.transactions}
@@ -832,7 +851,9 @@ export default function Home() {
         <button className={screen === "dashboard" ? "active" : ""} onClick={() => setScreen("dashboard")}><BankIcon name="home" /><span>Início</span></button>
         <button className={screen === "pix" ? "active" : ""} onClick={openPix}><BankIcon name="pix" /><span>Pix</span></button>
         <button className={screen === "statement" ? "active" : ""} onClick={() => openBanking("statement")}><BankIcon name="statement" /><span>Extrato</span></button>
-        <button className={screen === "cards" ? "active" : ""} onClick={() => setScreen("cards")}><BankIcon name="card" /><span>Carteira</span></button>
+        {isChild
+          ? <button className={screen === "family" ? "active" : ""} onClick={() => setScreen("family")}><BankIcon name="family" /><span>Potes</span></button>
+          : <button className={screen === "cards" ? "active" : ""} onClick={() => setScreen("cards")}><BankIcon name="card" /><span>Carteira</span></button>}
         <button className={screen === "security" || screen === "lab" ? "active" : ""} onClick={() => setScreen("security")}><BankIcon name="shield" /><span>Segurança</span></button>
       </nav>
 
@@ -880,11 +901,11 @@ export default function Home() {
       )}
       {utilityPanel === "profile" && (
         <BkSheet title="Meu perfil" onClose={() => setUtilityPanel(null)}>
-          <div className="bk-profile"><span>{data.customerName.split(/\s+/).map((part) => part[0]).slice(0,2).join("").toUpperCase()}</span><div><strong>{data.customerName}</strong><small>{data.role === "ADMIN" ? "Administradora da demonstração" : "Cliente RanBank"}</small></div></div>
+          <div className="bk-profile"><span>{data.customerName.split(/\s+/).map((part) => part[0]).slice(0,2).join("").toUpperCase()}</span><div><strong>{data.customerName}</strong><small>{data.role === "ADMIN" ? "Administradora da demonstração" : isChild ? "Conta de criança" : "Cliente RanBank"}</small></div></div>
           <dl className="bk-details">
-            <div><dt>E-mail</dt><dd>{data.email || "Não informado"}</dd></div>
+            {!isChild && <><div><dt>E-mail</dt><dd>{data.email || "Não informado"}</dd></div>
             <div><dt>Telefone</dt><dd>{data.phoneNumber || "Não informado"}</dd></div>
-            <div><dt>CPF</dt><dd>{data.maskedDocument}</dd></div>
+            <div><dt>CPF</dt><dd>{data.maskedDocument}</dd></div></>}
             <div><dt>Conta</dt><dd>Ag. 0001 · {data.account}</dd></div>
           </dl>
           <div className="bk-links">
@@ -900,7 +921,7 @@ export default function Home() {
         <div className="bk-incoming" role="status" aria-live="polite">
           <span className="bk-incoming-icon" aria-hidden="true">↓</span>
           <div><strong>{incomingPix.title}</strong><p>{formatNoticeMoney(incomingPix.message)}</p></div>
-          <button type="button" className="bk-incoming-see" onClick={() => { setIncomingPix(null); openBanking("statement"); }}>Ver</button>
+          <button type="button" className="bk-incoming-see" onClick={() => { const type = incomingPix.type; setIncomingPix(null); if (type === "FAMILY_ASK" || type === "FAMILY") setScreen(/^Turma/.test(incomingPix.title) ? "classes" : "family"); else if (type === "CLASS") setScreen("classes"); else if (type === "BILL") openBanking("bill"); else if (type === "SAVINGS") openBanking("savings"); else if (type === "SCHEDULE") openBanking("schedule"); else openBanking("statement"); }}>Ver</button>
           <button type="button" className="bk-incoming-close" onClick={() => setIncomingPix(null)} aria-label="Fechar aviso">×</button>
         </div>
       )}
@@ -927,7 +948,7 @@ export default function Home() {
       {bankingOpen && <Suspense fallback={null}><BankingSuite open initialTab={bankingTab} onClose={() => setBankingOpen(false)} onChanged={loadDashboard} /></Suspense>}
       {innovationOpen && <Suspense fallback={null}><InnovationHub open initialTab={innovationTab} onClose={() => setInnovationOpen(false)} /></Suspense>}
       {accountManagementOpen && <Suspense fallback={null}><AccountManagementModal open onClose={() => setAccountManagementOpen(false)} /></Suspense>}
-      {pixKeysOpen && <Suspense fallback={null}><PixKeysModal open onClose={() => setPixKeysOpen(false)} /></Suspense>}
+      {pixKeysOpen && <Suspense fallback={null}><PixKeysModal open randomOnly={isChild} onClose={() => setPixKeysOpen(false)} /></Suspense>}
     </main>
   );
 }
