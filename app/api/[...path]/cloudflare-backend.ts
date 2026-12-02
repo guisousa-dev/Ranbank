@@ -4,7 +4,7 @@ import { handleFoundationApi } from "./fundacao";
 import { RuleError, SYSTEM, WRONG_PIN, accountNumberOf, amountOf, atomically, body, digits, error, freeAccountId, isAdult, json, money, settle, sweep, transferStep, verifyTransactionPin, type Row, type Sql } from "./bank-core";
 import { ensureBankSchema } from "./bank-schema";
 import { handleBills } from "./bank-bills";
-import { handleClasses } from "./bank-classes";
+import { handleClasses, sameCode } from "./bank-classes";
 import { handleFamily } from "./bank-family";
 import { handlePix } from "./bank-pix";
 import { smtpConfigFromEnv, smtpMailer, type Mail, type SendMail } from "./mailer";
@@ -113,7 +113,7 @@ function formatPhone(phone: unknown) {
   return `(${value.slice(0, 2)}) ${value.slice(2, split)}-${value.slice(split)}`;
 }
 
-async function createDemoAccount(sql: Sql, request: Request) {
+async function createDemoAccount(sql: Sql, request: Request, teacherCode: string | null) {
   const data = await body(request);
   const customerName = String(data.customerName ?? "").trim();
   const documentId = digits(data.documentId); const email = String(data.email ?? "").trim().toLowerCase();
@@ -121,6 +121,10 @@ async function createDemoAccount(sql: Sql, request: Request) {
   if (!customerName || documentId.length !== 11 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !/^\d{10,11}$/.test(phone) || !/^\d{4}$/.test(accessPin) || !/^\d{4}$/.test(transactionPin)) {
     return error("Confira nome, CPF, e-mail, telefone e as senhas de quatro dígitos.", 400);
   }
+  // Código de professor é opcional; digitado errado, avisa em vez de criar a conta sem ele.
+  const typedCode = String(data.teacherCode ?? "").trim();
+  if (typedCode && teacherCode && !sameCode(typedCode, teacherCode)) return error("Código de professor inválido. Confira com a coordenação ou deixe em branco.", 422);
+  const canTeach = Boolean(typedCode && teacherCode);
   const conflicts = await sql.query(`SELECT 1 FROM bank_accounts WHERE document_id=$1 OR LOWER(email)=$2 OR phone_number=$3 UNION ALL SELECT 1 FROM pix_keys WHERE normalized_key IN ($1,$2,$3) LIMIT 1`, [documentId, email, phone]);
   if (conflicts.length) return error("CPF, e-mail ou telefone já está vinculado a uma conta.", 409);
   await ensureBankSchema(sql);
@@ -129,7 +133,7 @@ async function createDemoAccount(sql: Sql, request: Request) {
   const [accessHash, transactionHash] = await Promise.all([hash(accessPin, 10), hash(transactionPin, 10)]);
   // Conta, chaves e depósito de boas-vindas nascem juntos, ou nada é criado.
   await atomically(sql, [
-    [`INSERT INTO bank_accounts(id,customer_name,account_number,account_number_normalized,email,phone_number,balance,document_id,access_pin_hash,transaction_pin_hash,savings_balance,savings_goal,card_limit,card_spent,card_blocked,role,created_at,active,version) VALUES($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,500,500,0,FALSE,'CUSTOMER',CURRENT_TIMESTAMP,TRUE,0)`, [id, customerName, accountNumber, digits(accountNumber), email, phone, documentId, accessHash, transactionHash]],
+    [`INSERT INTO bank_accounts(id,customer_name,account_number,account_number_normalized,email,phone_number,balance,document_id,access_pin_hash,transaction_pin_hash,savings_balance,savings_goal,card_limit,card_spent,card_blocked,role,created_at,active,version,can_teach) VALUES($1,$2,$3,$4,$5,$6,0,$7,$8,$9,0,500,500,0,FALSE,'CUSTOMER',CURRENT_TIMESTAMP,TRUE,0,$10)`, [id, customerName, accountNumber, digits(accountNumber), email, phone, documentId, accessHash, transactionHash, canTeach]],
     [`INSERT INTO pix_keys(account_id,key_type,normalized_key,display_key,created_at) VALUES($1,'EMAIL',$2,$2,CURRENT_TIMESTAMP),($1,'CPF',$3,$4,CURRENT_TIMESTAMP),($1,'PHONE',$5,$6,CURRENT_TIMESTAMP)`, [id, email, documentId, `${documentId.slice(0,3)}.${documentId.slice(3,6)}.${documentId.slice(6,9)}-${documentId.slice(9)}`, phone, formatPhone(phone)]],
     transferStep({ from: SYSTEM.treasury, to: id, amount: WELCOME, outTitle: "Boas-vindas", inTitle: "Depósito de boas-vindas", outDetail: "Conta nova", inDetail: "RanBank" }),
   ]);
@@ -268,7 +272,7 @@ async function login(sql: Sql, request: Request) {
   return json({ customerName: account.customer_name, accountNumber: account.account_number, expiresAt: new Date(Date.now() + SESSION_SECONDS * 1000).toISOString() }, 200, { "set-cookie": sessionCookie(raw) });
 }
 
-async function authenticated(sql: Sql, request: Request, path: string) {
+async function authenticated(sql: Sql, request: Request, path: string, teacherCode: string | null) {
   await ensureBankSchema(sql);
   const session = await accountForSession(sql, request);
   if (!session) return error("Entre no RanBank para continuar.", 401);
@@ -284,7 +288,7 @@ async function authenticated(sql: Sql, request: Request, path: string) {
     account = (await sql.query(`SELECT * FROM bank_accounts WHERE id=$1`, [account.id]))[0] as Row;
   }
 
-  const handled = await handlePix(sql, request, path, account) ?? await handleBills(sql, request, path, account) ?? await handleFamily(sql, request, path, account) ?? await handleClasses(sql, request, path, account);
+  const handled = await handlePix(sql, request, path, account) ?? await handleBills(sql, request, path, account) ?? await handleFamily(sql, request, path, account) ?? await handleClasses(sql, request, path, account, teacherCode);
   if (handled) return withSession(handled, raw);
 
   if (method === "GET" && path === "auth/session") {
@@ -477,10 +481,11 @@ async function publicSimulation(path: string, request: Request): Promise<Respons
 export async function handleCloudflareApi(request: Request, pathSegments: string[]) {
   const databaseUrl = process.env.DATABASE_URL?.trim();
   if (!databaseUrl) return null;
-  return handleBankApi(neon(databaseUrl), request, pathSegments, { sendMail: smtpMailer(smtpConfigFromEnv()) });
+  return handleBankApi(neon(databaseUrl), request, pathSegments, { sendMail: smtpMailer(smtpConfigFromEnv()), teacherCode: process.env.CODIGO_PROFESSOR?.trim() || null });
 }
 
-export type BankApiOptions = { sendMail?: SendMail | null };
+/** sendMail: envio do código de recuperação. teacherCode: código que libera "Criar turma" (sem ele, qualquer adulto cria). */
+export type BankApiOptions = { sendMail?: SendMail | null; teacherCode?: string | null };
 
 /** Recebe o banco de dados pronto: o site usa o Neon, e os testes usam um Postgres na memória. */
 export async function handleBankApi(sql: Sql, request: Request, pathSegments: string[], options: BankApiOptions = {}) {
@@ -494,13 +499,13 @@ export async function handleBankApi(sql: Sql, request: Request, pathSegments: st
     if (request.method === "POST" && path === "auth/recover-pin") return recoverPin(sql, request);
     if (request.method === "POST" && path === "auth/recover-pin/email") return sendRecoveryCode(sql, request, options.sendMail);
     if (request.method === "POST" && path === "auth/recover-pin/code") return confirmRecoveryCode(sql, request);
-    if (request.method === "POST" && path === "demo-accounts") return createDemoAccount(sql, request);
+    if (request.method === "POST" && path === "demo-accounts") return createDemoAccount(sql, request, options.teacherCode ?? null);
     if (request.method === "POST" && path === "auth/logout") {
       const raw = cookieValue(request); if (raw) await sql.query(`DELETE FROM bank_sessions WHERE token_hash=$1`, [await sha256(raw)]);
       return json({ message: "Sessão encerrada." }, 200, { "set-cookie": sessionCookie("", 0) });
     }
     const simulation = await publicSimulation(path, request); if (simulation) return simulation;
-    return await authenticated(sql, request, path);
+    return await authenticated(sql, request, path, options.teacherCode ?? null);
   } catch (cause) {
     if (cause instanceof RuleError) return error(cause.message, 422);
     console.error("[RanBank Cloudflare API]", cause instanceof Error ? cause.message : String(cause));

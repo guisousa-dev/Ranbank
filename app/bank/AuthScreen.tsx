@@ -5,7 +5,7 @@ import type { FormEvent, ReactNode } from "react";
 import { formatBrazilianPhone, formatCpf, formatLoginIdentification, normalizeEmailInput } from "./inputMasks";
 
 export type AuthMode = "login" | "create" | "recover";
-export type SignupData = { customerName: string; documentId: string; email: string; phoneNumber: string; accessPin: string; transactionPin: string };
+export type SignupData = { customerName: string; documentId: string; email: string; phoneNumber: string; accessPin: string; transactionPin: string; teacherCode: string };
 /** "email": código mandado para o e-mail cadastrado. "pin": confirma com a senha para movimentar. */
 export type RecoveryData = { method: "email" | "pin"; codeSent: boolean; identification: string; email: string; code: string; transactionPin: string; newAccessPin: string };
 export const EMPTY_RECOVERY: RecoveryData = { method: "email", codeSent: false, identification: "", email: "", code: "", transactionPin: "", newAccessPin: "" };
@@ -90,6 +90,7 @@ export default function AuthScreen(props: Props) {
           <label>E-mail<input type="email" value={props.signup.email} onChange={(event) => props.setSignup({ ...props.signup, email: normalizeEmailInput(event.target.value) })} autoComplete="email" autoCapitalize="none" spellCheck={false} required/><small>E-mail, CPF e telefone viram chaves Pix.</small></label>
           <label>Senha de acesso (4 dígitos)<input type="password" value={props.signup.accessPin} onChange={(event) => props.setSignup({ ...props.signup, accessPin: event.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" minLength={4} maxLength={4} required/></label>
           <label>Senha para movimentar (4 dígitos)<input type="password" value={props.signup.transactionPin} onChange={(event) => props.setSignup({ ...props.signup, transactionPin: event.target.value.replace(/\D/g, "").slice(0, 4) })} inputMode="numeric" minLength={4} maxLength={4} required/><small>Use uma senha diferente da de acesso.</small></label>
+          <label>Código de professor (opcional)<input value={props.signup.teacherCode} onChange={(event) => props.setSignup({ ...props.signup, teacherCode: event.target.value.slice(0, 40) })} autoCapitalize="characters" autoComplete="off" spellCheck={false}/><small>Só para quem vai criar turmas. Aluno deixa em branco.</small></label>
         </div>}
         {props.mode === "recover" && <div className="bk-auth-fields">
           <label>CPF, conta ou e-mail<input value={recovery.identification} onChange={(event) => setRecovery({ identification: formatLoginIdentification(event.target.value), codeSent: false })} autoComplete="username" autoCapitalize="none" spellCheck={false} maxLength={254} required/></label>

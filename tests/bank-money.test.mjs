@@ -304,7 +304,7 @@ test("encerrar a conta da criança devolve o saldo e apaga o apelido", async () 
   assert.equal(left.length, 0);
 });
 
-test("turma: criança só entra com autorização, e o professor só vê a carteira da turma", async () => {
+test("turma: caixa começa com R$ 2.000, a carteira é a conta do aluno e ele fica numa turma só", async () => {
   const prof = await adult("Paula Prof"); const mae = await adult("Mãe Turma"); const lua = await child(mae); const ana = await adult("Ana Aluna"); const outra = await adult("Ana Alves"); const fora = await adult("De Fora");
   const before = await total();
   const { id } = await prof.ok("POST", "turmas", { name: "8º ano B", initial: 10000, welcome: 9000 });
@@ -323,18 +323,23 @@ test("turma: criança só entra com autorização, e o professor só vê a carte
   await outra.ok("POST", "turmas/entrar", { code });
   await fora.refused("GET", `turmas/${id}`, undefined, /não encontrada/, 404);
   const room = await prof.ok("GET", `turmas/${id}`);
-  assert.deepEqual(room.members.map((member) => [member.nickname, member.balance]), [["Ana A.", 50], ["Ana A. 2", 50], ["Lua", 50]]);
-  assert.deepEqual([room.treasury, room.issued], [300, 450]); // R$ 150 por aluno, e o que o professor digitar é ignorado
+  // O saldo da carteira é o saldo da conta (R$ 200 de boas-vindas; a Lua começa sem nada).
+  assert.deepEqual(room.members.map((member) => [member.nickname, member.balance]), [["Ana A.", 200], ["Ana A. 2", 200], ["Lua", 0]]);
+  assert.deepEqual([room.treasury, room.issued], [2000, 2000]); // o que o professor digitar é ignorado, e entrar aluno não cria dinheiro
   await prof.refused("POST", `turmas/${id}/emitir`, { amount: 10000 }, /desconhecida/, 404);
-  // Sair e voltar não traz verba de novo: o que estava na carteira ficou no caixa.
+  // Uma turma por vez.
+  const { id: other } = await prof.ok("POST", "turmas", { name: "9º ano A" });
+  await ana.refused("POST", "turmas/entrar", { code: (await prof.ok("GET", `turmas/${other}`)).code }, /já está em uma turma/);
+  // Sair não leva o dinheiro: ele continua na conta.
   await outra.ok("POST", `turmas/${id}/sair`, {});
+  assert.equal(await outra.balance(), 200);
   await outra.ok("POST", "turmas/entrar", { code });
-  assert.equal((await outra.ok("GET", `turmas/${id}`)).balance, 0);
+  assert.equal((await outra.ok("GET", `turmas/${id}`)).balance, 200);
   const again = await prof.ok("GET", `turmas/${id}`);
-  assert.deepEqual([again.treasury, again.issued], [350, 450]);
+  assert.deepEqual([again.treasury, again.issued], [2000, 2000]);
   assert.ok(!JSON.stringify(room).includes("accountNumber"));
   const student = await lua.ok("GET", `turmas/${id}`);
-  assert.equal(student.balance, 50);
+  assert.equal(student.balance, 0);
   assert.ok(!JSON.stringify(student).includes("Ana"), "um aluno não vê o outro");
   await lua.refused("POST", `turmas/${id}/emitir`, { amount: 10 }, /desconhecida/, 404);
   assert.equal(await total(), before);
@@ -349,13 +354,21 @@ test("turma: prêmio, cobrança sem negativo, lojinha, boleto, juros e encerrame
   let room = await prof.ok("GET", `turmas/${id}`);
   const ids = Object.fromEntries(room.members.map((member) => [member.nickname.slice(0, 3).toLowerCase(), member.id]));
   await prof.ok("POST", `turmas/${id}/premiar`, { memberIds: [ids.ana], amount: 30, reason: "Boa apresentação" });
-  await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [ids.ana, ids.bia], amount: 100, reason: "Demais" }, /Saldo insuficiente/);
-  assert.equal((await prof.ok("GET", `turmas/${id}`)).treasury, 170);
+  await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [ids.ana, ids.bia], amount: 1000, reason: "Demais" }, /Saldo insuficiente/);
+  assert.equal((await prof.ok("GET", `turmas/${id}`)).treasury, 1970);
+  assert.equal(await ana.balance(), 230, "o prêmio cai na conta");
   await prof.refused("POST", `turmas/${id}/premiar`, { memberIds: [], amount: 1, reason: "nada" }, /pelo menos um/);
-  await prof.ok("POST", `turmas/${id}/boletos`, { memberIds: [ids.bia], description: "Aluguel da mesa", amount: 60, dueDate: inDays(7) });
+  await prof.ok("POST", `turmas/${id}/boletos`, { memberIds: [ids.bia], description: "Aluguel da mesa", amount: 260, dueDate: inDays(7) });
   for (const gone of ["cobrar", "reajustar", "emitir"]) await prof.refused("POST", `turmas/${id}/${gone}`, { memberIds: [ids.ana], amount: 5, reason: "teste", percent: 10 }, /desconhecida/, 404);
   let a = await ana.ok("GET", `turmas/${id}`); let b = await bia.ok("GET", `turmas/${id}`);
-  assert.deepEqual([a.balance, b.balance, b.bills[0].total], [80, 50, 60]);
+  assert.deepEqual([a.balance, b.balance, b.bills[0].total], [230, 200, 260]);
+  // O professor apaga um boleto que ainda não foi pago.
+  await prof.ok("POST", `turmas/${id}/boletos`, { memberIds: [ids.ana], description: "Engano", amount: 5, dueDate: inDays(7) });
+  const wrong = (await prof.ok("GET", `turmas/${id}`)).bills.find((bill) => bill.description === "Engano");
+  await bia.refused("DELETE", `turmas/${id}/boletos/${wrong.id}`, {}, /desconhecida/, 404);
+  await prof.ok("DELETE", `turmas/${id}/boletos/${wrong.id}`, {});
+  await prof.refused("DELETE", `turmas/${id}/boletos/${wrong.id}`, {}, /já foi pago ou apagado/);
+  assert.equal((await ana.ok("GET", `turmas/${id}`)).bills.filter((bill) => bill.status === "ABERTO").length, 0);
 
   await prof.ok("POST", `turmas/${id}/itens`, { title: "A resposta da 3", price: 8, level: "FACIL", perStudent: 9, exam: "Prova de frações" });
   const item = (await bia.ok("GET", `turmas/${id}`)).items[0];
@@ -371,7 +384,7 @@ test("turma: prêmio, cobrança sem negativo, lojinha, boleto, juros e encerrame
   const order = (await prof.ok("GET", `turmas/${id}`)).orders[0];
   await prof.ok("PATCH", `turmas/${id}/compras/${order.id}`, { action: "estornar" });
   await prof.refused("PATCH", `turmas/${id}/compras/${order.id}`, { action: "entregar" }, /já foi resolvida/);
-  assert.equal((await bia.ok("GET", `turmas/${id}`)).balance, 50);
+  assert.equal((await bia.ok("GET", `turmas/${id}`)).balance, 200);
   await prof.ok("PATCH", `turmas/${id}/itens/${item.id}`, { price: 12 });
 
   await ana.ok("POST", `turmas/${id}/guardar`, { amount: 20 });
@@ -379,20 +392,59 @@ test("turma: prêmio, cobrança sem negativo, lojinha, boleto, juros e encerrame
   await prof.ok("POST", `turmas/${id}/avancar`, {});
   a = await ana.ok("GET", `turmas/${id}`); b = await bia.ok("GET", `turmas/${id}`);
   assert.equal(a.savings, 20.21);
-  assert.equal(b.bills[0].lateDays, 23);
-  assert.ok((await bia.ok("GET", "notifications")).some((notice) => notice.title === "Boleto vencido"), "o aviso chega na pessoa, não na carteira");
+  const late = b.bills.find((bill) => bill.status === "ABERTO");
+  assert.equal(late.lateDays, 23);
+  assert.ok((await bia.ok("GET", "notifications")).some((notice) => notice.title === "Boleto vencido"));
   await bia.refused("POST", `turmas/${id}/comprar`, { itemId: item.id, expectedPrice: 12 }, /boletos vencidos/);
-  await ana.refused("POST", `turmas/${id}/pagar`, { code: b.bills[0].code, expectedAmount: b.bills[0].total }, /outra|carteira/);
-  await bia.refused("POST", "banking/bills", { barcode: b.bills[0].code, transactionPin: PIN }, /carteira da turma/);
-  await prof.ok("POST", `turmas/${id}/premiar`, { memberIds: [ids.bia], amount: 20, reason: "Recuperou" });
-  await bia.ok("POST", `turmas/${id}/pagar`, { code: b.bills[0].code, expectedAmount: b.bills[0].total });
+  await ana.refused("POST", `turmas/${id}/pagar`, { code: late.code, expectedAmount: late.total }, /outra|carteira/);
+  // Sem saldo para pagar com multa: o banco não deixa negativar.
+  await bia.refused("POST", `turmas/${id}/pagar`, { code: late.code, expectedAmount: late.total }, /Saldo insuficiente/);
+  await prof.ok("POST", `turmas/${id}/premiar`, { memberIds: [ids.bia], amount: 200, reason: "Recuperou" });
+  await bia.ok("POST", `turmas/${id}/pagar`, { code: late.code, expectedAmount: late.total });
   await bia.ok("POST", `turmas/${id}/sair`, {});
   assert.equal(await total(), before);
-  const personal = await ana.balance();
+  const kept = await ana.balance();
+  const treasury = (await prof.ok("GET", `turmas/${id}`)).treasury;
+  assert.ok(treasury > 0);
   await prof.ok("DELETE", `turmas/${id}`);
-  assert.equal(await ana.balance(), personal, "a conta pessoal não muda");
+  assert.equal(await ana.balance(), kept, "ao encerrar, o dinheiro fica com o aluno");
   assert.equal(await total(), before);
   await ana.refused("GET", `turmas/${id}`, undefined, /não encontrada/, 404);
+});
+
+test("só quem tem o código de professor cria turma (no cadastro ou depois)", async () => {
+  const strict = await createLocalDb({ teacherCode: "PROF2026" });
+  const call = async (cookie, method, path, body) => {
+    const response = await strict.handle(new Request(`https://ranbank.test/api/${path}`, { method, headers: { "content-type": "application/json", cookie }, body: body === undefined ? undefined : JSON.stringify(body) }), path);
+    return { status: response.status, cookie: (response.headers.get("set-cookie") ?? "").split(";")[0] || cookie, data: await response.json().catch(() => null) };
+  };
+  const account = (n, extra = {}) => ({ customerName: `Prof ${n}`, documentId: `2000000000${n}`, email: `prof${n}@escola.test`, phoneNumber: `6190000000${n}`, accessPin: "1111", transactionPin: PIN, ...extra });
+  assert.equal((await call("", "POST", "demo-accounts", account(1, { teacherCode: "errado" }))).status, 422);
+  const teacher = await call("", "POST", "demo-accounts", account(1, { teacherCode: " prof2026 " }));
+  assert.equal(teacher.status, 201);
+  assert.equal((await call(teacher.cookie, "GET", "turmas")).data.canTeach, true);
+  assert.equal((await call(teacher.cookie, "POST", "turmas", { name: "Turma A" })).status, 201);
+
+  const later = await call("", "POST", "demo-accounts", account(2));
+  const list = (await call(later.cookie, "GET", "turmas")).data;
+  assert.deepEqual([list.canTeach, list.needsTeacherCode], [false, true]);
+  assert.equal((await call(later.cookie, "POST", "turmas", { name: "Turma B" })).status, 403);
+  assert.equal((await call(later.cookie, "POST", "turmas/professor", { code: "nope" })).status, 422);
+  assert.equal((await call(later.cookie, "POST", "turmas/professor", { code: "PROF2026" })).status, 200);
+  assert.equal((await call(later.cookie, "POST", "turmas", { name: "Turma B" })).status, 201);
+});
+
+test("apagar boleto: aberto é cancelado e some da lista; pago fica no histórico", async () => {
+  const ana = await adult("Ana Boleto"); const beto = await adult("Beto Boleto");
+  const open = await ana.ok("POST", "banking/bills/issue", { description: "Rifa", amount: 10, dueDate: inDays(5), pixKey: beto.email });
+  await beto.refused("DELETE", `banking/bills/${open.id}`, {}, /não encontrado/, 404);
+  await ana.ok("DELETE", `banking/bills/${open.id}`, {});
+  assert.equal((await ana.ok("GET", "banking/bills")).issued.length, 0);
+  assert.ok(!(await beto.ok("GET", "banking/bills")).toPay.some((bill) => bill.id === open.id && bill.status === "ABERTO"), "quem ia pagar não vê mais o boleto em aberto");
+  assert.ok((await beto.ok("GET", "notifications")).some((notice) => notice.title === "Boleto cancelado"));
+  const paid = await ana.ok("POST", "banking/bills/issue", { description: "Bolo", amount: 15, dueDate: inDays(5) });
+  await beto.ok("POST", "banking/bills", { barcode: paid.code, expectedAmount: 15, transactionPin: PIN });
+  await ana.refused("DELETE", `banking/bills/${paid.id}`, {}, /histórico/);
 });
 
 test("administração não remove quem cuida de crianças, nem enxerga contas de crianças", async () => {
@@ -447,4 +499,29 @@ test("sem servidor de e-mail configurado, o site pede para usar a senha para mov
   const response = await handleBankApi(local.sql, request, ["auth", "recover-pin", "email"]);
   assert.equal(response.status, 503);
   assert.match((await response.json()).message, /senha para movimentar/);
+});
+
+test("carteiras antigas da turma voltam para a conta do aluno, com boletos e cofrinho", async () => {
+  const prof = await adult("Prof Antigo"); const ana = await adult("Ana Antiga");
+  const { id } = await prof.ok("POST", "turmas", { name: "Turma antiga" });
+  await ana.ok("POST", "turmas/entrar", { code: (await prof.ok("GET", `turmas/${id}`)).code });
+  const before = await total();
+  // Monta uma carteira separada como era antes: R$ 50 nela, R$ 10 guardados e um boleto da turma em aberto.
+  const wallet = 990001;
+  await local.sql.query(`INSERT INTO bank_accounts(id,customer_name,account_number,balance,savings_balance,savings_goal,card_limit,card_spent,card_blocked,role,created_at,active,version) VALUES($1,'Ana · Turma antiga','W-1',50,10,0,0,0,TRUE,'WALLET',CURRENT_TIMESTAMP,TRUE,0)`, [wallet]);
+  await local.sql.query(`UPDATE bank_accounts SET balance=balance-60 WHERE account_number='SIS-1'`);
+  await local.sql.query(`UPDATE bank_class_members SET wallet_id=$1 WHERE member_id=$2`, [wallet, ana.id]);
+  await prof.ok("POST", `turmas/${id}/boletos`, { memberIds: [(await prof.ok("GET", `turmas/${id}`)).members[0].id], description: "Mesa", amount: 5, dueDate: inDays(3) });
+  assert.equal(await total(), before);
+  // Roda a atualização de novo, como no primeiro acesso depois do deploy.
+  await local.sql.query(`UPDATE bank_schema_version SET version=2`);
+  const { handleBankApi } = await import("../app/api/[...path]/cloudflare-backend.ts");
+  const fresh = Object.assign((...args) => local.sql(...args), local.sql);
+  await handleBankApi(fresh, new Request("https://ranbank.test/api/dashboard", { headers: { cookie: ana.cookie } }), ["dashboard"]);
+  assert.equal(await ana.balance(), 260);
+  const [row] = await local.sql.query(`SELECT active FROM bank_accounts WHERE id=$1`, [wallet]);
+  assert.equal(row.active, false);
+  const view = await ana.ok("GET", `turmas/${id}`);
+  assert.deepEqual([view.balance, view.bills.filter((bill) => bill.status === "ABERTO").length], [260, 1]);
+  assert.equal(await total(), before);
 });
