@@ -31,7 +31,7 @@ function driver(db) {
 }
 
 /** Banco de dados novo, com as mesmas migrações do site. Os e-mails ficam em `outbox` (e vão para `onMail`, se houver). */
-export async function createLocalDb({ onMail } = {}) {
+export async function createLocalDb({ onMail, teacherCode = null } = {}) {
   const db = await PGlite.create();
   const files = (await readdir(migrations)).filter((name) => name.endsWith(".sql")).sort((a, b) => Number(/^V(\d+)/.exec(a)[1]) - Number(/^V(\d+)/.exec(b)[1]));
   for (const name of files) await db.exec(await readFile(new URL(name, migrations), "utf8"));
@@ -39,5 +39,5 @@ export async function createLocalDb({ onMail } = {}) {
   const { handleBankApi } = await import("../app/api/[...path]/cloudflare-backend.ts");
   const outbox = [];
   const sendMail = async (mail) => { outbox.push(mail); await onMail?.(mail); };
-  return { db, sql, outbox, handle: (request, path) => handleBankApi(sql, request, path.split("/"), { sendMail }) };
+  return { db, sql, outbox, handle: (request, path) => handleBankApi(sql, request, path.split("/"), { sendMail, teacherCode }) };
 }

@@ -229,6 +229,16 @@ Cloud, o cliente OAuth precisa aceitar a volta em `https://ranbank.com.br/api/au
 (e em `www.` e `http://localhost:3000`, se usar). As tabelas da Fundação (`foundation_users`
 e `foundation_sessions`) são criadas sozinhas no Neon no primeiro acesso.
 
+### Código de professor (Turmas)
+
+Cadastre `CODIGO_PROFESSOR` como Secret no Worker. Só cria turma quem digitar esse código ao
+criar a conta (campo opcional) ou depois, em Turmas > **Sou professor**. Sem a variável,
+qualquer adulto cria turma. Quem já tinha turma continua podendo criar.
+
+Cada turma nasce com R$ 2.000 no caixa, que não aumentam quando alguém entra. A carteira do
+aluno é o saldo da própria conta, o aluno fica em uma turma por vez, e ao sair ou quando a
+turma é encerrada o dinheiro continua na conta dele.
+
 ### E-mail de recuperação (Esqueci meu PIN)
 
 O código sai por SMTP, de um e-mail educacional (ou qualquer outro). Cadastre no Worker,

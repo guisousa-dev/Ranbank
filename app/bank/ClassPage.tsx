@@ -1,12 +1,13 @@
 "use client";
 
-// Turma: o professor cuida do dinheiro de uma turma; cada aluno tem uma carteira só dela.
+// Turma: o professor cuida do caixa da turma; a carteira de cada aluno é a própria conta dele.
 import { useState } from "react";
 import { BkLoading } from "./BkSheet";
 import { BillStatus, FormSheet, MoneyField, Movements, asCents, brl, callBank, dayFromNow, lateNote, readCents, shortDate, useBankData, type BillView, type Movement } from "./moneyUi";
 
 type List = {
   canTeach: boolean;
+  needsTeacherCode: boolean;
   teaching: Array<{ id: number; name: string; code: string; treasury: number; students: number; pending: number }>;
   attending: Array<{ id: number; name: string; teacher: string; status: string; balance: number }>;
   children: Array<{ memberId: number; child: string; name: string; teacher: string; status: string; balance: number; savings: number }>;
@@ -14,7 +15,7 @@ type List = {
 type Item = { id: number; title: string; level: string; exam: string | null; price: number; perStudent: number | null; active: boolean; bought: number };
 type Order = { id: number; title: string; price: number; status: "PAGO" | "ENTREGUE" | "ESTORNADO"; student: string | null };
 type Member = { id: number; nickname: string; status: string; balance: number; savings: number; overdue: number; bills: number };
-type Teacher = { role: "TEACHER"; id: number; name: string; code: string; treasury: number; issued: number; perStudent: { wallet: number; fund: number }; rate: number; months: number; inHands: number; members: Member[]; items: Item[]; orders: Order[]; openBills: { count: number; total: number }; transactions: Movement[] };
+type Teacher = { role: "TEACHER"; id: number; name: string; code: string; treasury: number; issued: number; bills: BillView[]; rate: number; months: number; inHands: number; members: Member[]; items: Item[]; orders: Order[]; openBills: { count: number; total: number }; transactions: Movement[] };
 type Student = { role: "STUDENT"; id: number; name: string; nickname: string; rate: number; months: number; balance: number; savings: number; accrued: number; totalYield: number; nextPayout: string | null; overdue: number; items: Item[]; orders: Order[]; bills: BillView[]; transactions: Movement[] };
 type Room = Teacher | Student | { role: "WAITING"; id: number; name: string };
 
@@ -41,11 +42,11 @@ function useActions(load: () => Promise<void>) {
 function ClassList({ signal, onOpen }: { signal: number; onOpen: (id: number) => void }) {
   const { data, error, load } = useBankData<List>("/turmas", signal);
   const { notice, done, act } = useActions(load);
-  const [dialog, setDialog] = useState<"new" | "join" | null>(null);
+  const [dialog, setDialog] = useState<"new" | "join" | "teacher" | null>(null);
   const empty = data && !data.teaching.length && !data.attending.length && !data.children.length;
   return (
     <div className="bk-page fam">
-      <header className="bk-page-head"><h1>Turmas</h1><p>Uma economia de faz de conta para aprender na escola. O dinheiro da turma fica separado da sua conta.</p></header>
+      <header className="bk-page-head"><h1>Turmas</h1><p>Uma economia de faz de conta para aprender na escola. Na turma, o saldo da sua conta é a sua carteira.</p></header>
       {error && <p className="bk-error" role="alert">{error}</p>}
       {notice && <p className="bk-note fam-notice" role="status">{notice}</p>}
       {!data && !error && <BkLoading text="Abrindo as turmas…" />}
@@ -53,7 +54,7 @@ function ClassList({ signal, onOpen }: { signal: number; onOpen: (id: number) =>
         {empty && <section className="bk-panel fam-empty">
           <h2 className="bk-panel-title">Como funciona</h2>
           <ul className="bk-checks">
-            <li><span aria-hidden="true">1</span><div><strong>Cada aluno traz uma verba fixa</strong><small>R$ 50 para a carteira dele e R$ 100 para o caixa da turma. Ninguém cria dinheiro.</small></div></li>
+            <li><span aria-hidden="true">1</span><div><strong>A turma começa com R$ 2.000</strong><small>O caixa recebe a verba uma vez só. Entrar aluno não cria dinheiro.</small></div></li>
             <li><span aria-hidden="true">2</span><div><strong>O dinheiro circula</strong><small>O professor premia com o caixa. O aluno gasta na lojinha, paga boletos ou guarda para render.</small></div></li>
             <li><span aria-hidden="true">3</span><div><strong>O tempo passa</strong><small>O professor avança um mês: o cofrinho rende e o atraso custa caro.</small></div></li>
           </ul>
@@ -61,6 +62,7 @@ function ClassList({ signal, onOpen }: { signal: number; onOpen: (id: number) =>
         <div className="fam-actions fam-gap">
           {data.canTeach && <button className="bk-btn bk-btn-primary fam-fit" onClick={() => setDialog("new")}>Criar turma</button>}
           <button className="bk-btn bk-btn-ghost fam-fit" onClick={() => setDialog("join")}>Entrar com código</button>
+          {data.needsTeacherCode && <button className="bk-btn bk-btn-ghost fam-fit" onClick={() => setDialog("teacher")}>Sou professor</button>}
         </div>
         {data.children.some((item) => item.status === "AGUARDANDO") && <section className="bk-panel">
           <h2 className="bk-panel-title">Esperando sua autorização</h2>
@@ -72,10 +74,11 @@ function ClassList({ signal, onOpen }: { signal: number; onOpen: (id: number) =>
         {data.attending.length > 0 && <section className="bk-panel"><h2 className="bk-panel-title">Suas turmas</h2>
           <div className="bk-links">{data.attending.map((item) => <button key={item.id} onClick={() => onOpen(item.id)}><span className="fam-link"><strong>{item.name}</strong><small>{item.teacher}{item.status === "ATIVO" ? ` · carteira ${brl(item.balance)}` : ""}</small></span>{item.status !== "ATIVO" && <b className="bk-pill is-warn">Esperando autorização</b>}</button>)}</div></section>}
         {data.children.some((item) => item.status === "ATIVO") && <section className="bk-panel"><h2 className="bk-panel-title">Turmas da família</h2>
-          <ul className="bk-rows">{data.children.filter((item) => item.status === "ATIVO").map((item) => <li key={item.memberId}><div><strong>{item.child} em {item.name}</strong><small>{item.teacher} · carteira {brl(item.balance)} · guardado {brl(item.savings)}</small></div><button className="bk-mini-btn" onClick={() => { if (window.confirm(`Tirar ${item.child} de ${item.name}? A carteira da turma é encerrada.`)) void act(`/turmas/autorizar/${item.memberId}`, "PATCH", { allow: false }); }}>Tirar da turma</button></li>)}</ul></section>}
+          <ul className="bk-rows">{data.children.filter((item) => item.status === "ATIVO").map((item) => <li key={item.memberId}><div><strong>{item.child} em {item.name}</strong><small>{item.teacher} · carteira {brl(item.balance)} · guardado {brl(item.savings)}</small></div><button className="bk-mini-btn" onClick={() => { if (window.confirm(`Tirar ${item.child} de ${item.name}? O dinheiro continua na conta.`)) void act(`/turmas/autorizar/${item.memberId}`, "PATCH", { allow: false }); }}>Tirar da turma</button></li>)}</ul></section>}
       </>}
       {dialog === "new" && <NewClass onClose={() => setDialog(null)} onDone={done} />}
       {dialog === "join" && <JoinClass onClose={() => setDialog(null)} onDone={done} />}
+      {dialog === "teacher" && <TeacherCode onClose={() => setDialog(null)} onDone={done} />}
     </div>
   );
 }
@@ -86,7 +89,14 @@ function NewClass({ onClose, onDone }: SheetProps) {
   const [name, setName] = useState("");
   return <FormSheet title="Criar turma" label="Dinheiro fictício" action="Criar turma" onClose={onClose} onSubmit={async () => { await callBank("/turmas", "POST", { name }); await onDone("Turma criada. Abra para ver o código."); }}>
     <label>Nome da turma<input value={name} maxLength={60} onChange={(event) => setName(event.target.value)} placeholder="8º ano B" required /></label>
-    <p className="bk-note">O caixa começa vazio. Cada aluno que entra traz <strong>R$ 150 de verba</strong>: R$ 50 para a carteira dele e R$ 100 para o caixa, de onde saem os prêmios.</p>
+    <p className="bk-note">O caixa começa com <strong>R$ 2.000</strong>, de onde saem os prêmios. Esse valor não aumenta quando alguém entra. Cada aluno usa o saldo da própria conta como carteira e só pode estar em uma turma.</p>
+  </FormSheet>;
+}
+
+function TeacherCode({ onClose, onDone }: SheetProps) {
+  const [code, setCode] = useState("");
+  return <FormSheet title="Sou professor" action="Liberar turmas" onClose={onClose} onSubmit={async () => { await onDone((await callBank("/turmas/professor", "POST", { code })).message ?? ""); }}>
+    <label>Código de professor<input value={code} maxLength={40} onChange={(event) => setCode(event.target.value)} autoCapitalize="characters" autoComplete="off" spellCheck={false} required /><small>Peça à coordenação. Com ele, aparece o botão Criar turma.</small></label>
   </FormSheet>;
 }
 
@@ -105,7 +115,7 @@ function ClassRoom({ id, signal, onBack, onChanged }: { id: number; signal: numb
   return (
     <div className="bk-page fam">
       <button className="bk-auth-link is-back" type="button" onClick={onBack}>← Todas as turmas</button>
-      <header className="bk-page-head"><h1>{data?.name ?? "Turma"}</h1><p>{data?.role === "TEACHER" ? "Painel de quem ensina." : data?.role === "STUDENT" ? "Sua carteira nesta turma." : ""}</p></header>
+      <header className="bk-page-head"><h1>{data?.name ?? "Turma"}</h1><p>{data?.role === "TEACHER" ? "Painel de quem ensina." : data?.role === "STUDENT" ? "Sua carteira nesta turma é o saldo da sua conta." : ""}</p></header>
       {error && <p className="bk-error" role="alert">{error}</p>}
       {!data && !error && <BkLoading text="Abrindo a turma…" />}
       {data?.role === "WAITING" && <p className="bk-note">Você entra assim que quem cuida da sua conta autorizar.</p>}
@@ -128,7 +138,7 @@ function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promis
   const close = () => setDialog(null);
   const pending = room.orders.filter((order) => order.status === "PAGO");
   const end = async () => {
-    if (!window.confirm(`Encerrar ${room.name}? Todas as carteiras da turma são fechadas e não dá para voltar.`)) return;
+    if (!window.confirm(`Encerrar ${room.name}? O dinheiro dos alunos fica na conta de cada um, e não dá para voltar.`)) return;
     try { await callBank(base, "DELETE", {}); onBack(); } catch (cause) { await done(cause instanceof Error ? cause.message : "Não foi possível encerrar."); }
   };
   return <>
@@ -139,7 +149,7 @@ function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promis
         <div className="bk-stats">
           <article><span>No caixa</span><strong>{brl(room.treasury)}</strong></article>
           <article><span>Com os alunos</span><strong>{brl(room.inHands)}</strong></article>
-          <article><span>Verba recebida</span><strong>{brl(room.issued)}</strong><small>{brl(room.perStudent.wallet + room.perStudent.fund)} por aluno</small></article>
+          <article><span>Verba da turma</span><strong>{brl(room.issued)}</strong><small>Recebida ao criar</small></article>
           <article><span>Mês da turma</span><strong>{room.months + 1}º</strong><small>Cofrinho: {room.rate.toLocaleString("pt-BR")}% ao mês</small></article>
         </div>
       </div>
@@ -159,7 +169,7 @@ function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promis
         {member.status === "ATIVO" ? <label><input type="checkbox" aria-label={member.nickname} checked={picked.includes(member.id)} onChange={() => toggle(member.id)} /><span><strong>{member.nickname}</strong><small>Guardado {brl(member.savings)}{member.bills ? ` · ${member.bills} ${member.bills === 1 ? "boleto aberto" : "boletos abertos"}` : ""}</small></span></label> : <div><strong>{member.nickname}</strong><small>Esperando o responsável autorizar</small></div>}
         {member.overdue > 0 && <b className="bk-pill is-bad">Deve {brl(member.overdue)}</b>}
         {member.status === "ATIVO" && <b>{brl(member.balance)}</b>}
-        <button className="bk-mini-btn" aria-label={`Tirar ${member.nickname} da turma`} onClick={() => { if (window.confirm(`Tirar ${member.nickname} da turma? O saldo volta para o caixa.`)) void act(`${base}/alunos/${member.id}`, "DELETE", {}); }}>Tirar</button>
+        <button className="bk-mini-btn" aria-label={`Tirar ${member.nickname} da turma`} onClick={() => { if (window.confirm(`Tirar ${member.nickname} da turma? O dinheiro continua na conta do aluno.`)) void act(`${base}/alunos/${member.id}`, "DELETE", {}); }}>Tirar</button>
       </li>)}</ul> : <p className="bk-muted">Ninguém entrou ainda. Passe o código {room.code} para a turma.</p>}
       {active.length > 0 && <div className="fam-actions">
         <button className="bk-mini-btn is-strong" disabled={!chosen.length} onClick={() => setDialog("reward")}>Premiar</button>
@@ -174,7 +184,9 @@ function TeacherRoom({ room, load, onBack }: { room: Teacher; load: () => Promis
         {room.items.length ? <ul className="bk-rows">{room.items.map((item) => <li key={item.id} className={item.active ? "" : "is-off"}><div><strong>{item.title}</strong><small>{LEVELS[item.level] ?? item.level}{item.exam ? " · uma por aluno" : item.perStudent ? ` · até ${item.perStudent} por aluno` : ""} · {item.bought} {item.bought === 1 ? "venda" : "vendas"}</small></div><b>{brl(item.price)}</b><span className="bk-row-actions"><button className="bk-mini-btn" onClick={() => setDialog({ item })}>Preço</button><button className="bk-mini-btn" onClick={() => act(`${base}/itens/${item.id}`, "PATCH", { active: !item.active })}>{item.active ? "Esconder" : "Mostrar"}</button></span></li>)}</ul>
           : <p className="bk-muted">Coloque privilégios, como “escolher o tema”, ou uma dica para a prova.</p>}
       </section>
-      <section className="bk-panel"><h2 className="bk-panel-title">Caixa da turma</h2>{room.openBills.count > 0 && <p className="bk-note">{room.openBills.count} {room.openBills.count === 1 ? "boleto aberto" : "boletos abertos"}, somando {brl(room.openBills.total)}.</p>}<Movements items={room.transactions} /></section>
+      <section className="bk-panel"><h2 className="bk-panel-title">Caixa da turma</h2>{room.openBills.count > 0 && <p className="bk-note">{room.openBills.count} {room.openBills.count === 1 ? "boleto aberto" : "boletos abertos"}, somando {brl(room.openBills.total)}.</p>}
+        {room.bills.length > 0 && <ul className="bk-rows">{room.bills.map((bill) => <li key={bill.id}><div><strong>{bill.description}</strong><small>{bill.payer ?? ""} · {brl(bill.total)} · vence {shortDate(bill.dueDate)}</small></div><button className="bk-mini-btn" onClick={() => { if (window.confirm(`Apagar o boleto "${bill.description}"? O aluno não vai mais precisar pagar.`)) void act(`${base}/boletos/${bill.id}`, "DELETE", {}); }}>Apagar</button></li>)}</ul>}
+        <Movements items={room.transactions} /></section>
     </div>
 
     {dialog === "reward" && <Reward base={base} members={chosen} treasury={room.treasury} onClose={close} onDone={async (message) => { setPicked([]); await done(message); }} />}
@@ -233,7 +245,7 @@ function StudentRoom({ room, load, onBack }: { room: Student; load: () => Promis
   // Só uma dica por prova, mesmo que a lojinha tenha dicas de várias dificuldades.
   const hinted = new Set(room.items.filter((item) => item.exam && item.bought > 0).map((item) => item.exam?.toLowerCase()));
   const leave = async () => {
-    if (!window.confirm(`Sair de ${room.name}? O que está na carteira volta para a turma.`)) return;
+    if (!window.confirm(`Sair de ${room.name}? O dinheiro continua na sua conta.`)) return;
     try { await callBank(`${base}/sair`, "POST", {}); onBack(); } catch (cause) { await done(cause instanceof Error ? cause.message : "Não foi possível sair."); }
   };
   return <>
