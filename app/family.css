@@ -92,3 +92,54 @@
   .fam .fam-members li > b:not(.bk-pill) { margin-right: auto; }
   .fam .fam-members li > .bk-mini-btn { margin-left: auto; }
 }
+
+/* Boleto desenhado (BillTicket.tsx). O papel é sempre claro, nos dois temas. ----- */
+.bt { display: grid; gap: 16px; }
+.bt-paper {
+  --bk-soft: #f3f4f6; --bk-line: #d7dae0; --bk-text: #0c0e12; --bk-muted: #5b6270;
+  --bk-green: #0f7a45; --bk-green-soft: #e3f6ec; --bk-red: #c0342b; --bk-red-soft: #fdecea; --bk-amber: #8a5a00; --bk-amber-soft: #fcf1d6;
+  position: relative; display: grid; gap: 12px; padding: 18px; border: 1px dashed #b8bcc6; border-radius: 14px;
+  background: #ffffff; color: #0c0e12; box-shadow: 0 8px 24px rgba(12, 14, 18, 0.12);
+}
+.bt-head { display: flex; align-items: center; gap: 12px; padding-bottom: 10px; border-bottom: 2px solid #0c0e12; }
+.bt-head strong { font-size: 20px; letter-spacing: -0.02em; }
+.bt-bank { padding-left: 12px; border-left: 2px solid #0c0e12; font-size: 18px; font-weight: 700; }
+.bt-stamp {
+  margin-left: auto; padding: 2px 10px; border: 2px solid #c0244f; border-radius: 8px; color: #c0244f;
+  font-size: 12px; font-weight: 800; letter-spacing: .12em; text-transform: uppercase; transform: rotate(-4deg);
+}
+.bt-grid { display: grid; grid-template-columns: 1fr auto; gap: 0; margin: 0; border: 1px solid var(--bk-line); border-radius: 8px; overflow: hidden; }
+.bt-grid > div { min-width: 0; padding: 6px 10px; border-bottom: 1px solid var(--bk-line); }
+.bt-grid > div:nth-last-child(-n+2) { border-bottom: 0; }
+.bt-grid > div:not(.bt-wide) { border-left: 1px solid var(--bk-line); min-width: 120px; }
+.bt-grid dt { font-size: 11px; color: var(--bk-muted); text-transform: uppercase; letter-spacing: .06em; }
+.bt-grid dd { margin: 2px 0 0; font-size: 15px; font-weight: 600; overflow-wrap: anywhere; }
+.bt-amount { font-size: 18px !important; font-weight: 800 !important; }
+.bt-barcode { display: block; width: 100%; height: 58px; fill: #0c0e12; }
+.bt-line { margin: 0; font-family: ui-monospace, "SFMono-Regular", Consolas, monospace; font-size: 13px; letter-spacing: .04em; overflow-wrap: anywhere; user-select: all; }
+.bt-note { margin: 0; font-size: 12px; color: var(--bk-muted); }
+.bt-copy, .bt-pay { width: 100%; }
+.bt-pay { margin-top: 16px; }
+.bt-timeline { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.bt-timeline li { position: relative; display: flex; gap: 12px; padding-bottom: 14px; }
+.bt-timeline li:last-child { padding-bottom: 0; }
+.bt-timeline li::before { content: ""; position: absolute; left: 7px; top: 18px; bottom: 0; width: 2px; background: var(--bk-line); }
+.bt-timeline li:last-child::before { display: none; }
+.bt-timeline i { flex: none; width: 16px; height: 16px; margin-top: 2px; border-radius: 50%; border: 2px solid var(--bk-line); background: var(--bk-bg); }
+.bt-timeline .is-done i { border-color: var(--bk-green); background: var(--bk-green); }
+.bt-timeline .is-now i { border-color: var(--bk-blue); background: var(--bk-blue-soft); }
+.bt-timeline .is-bad i { border-color: var(--bk-red); background: var(--bk-red); }
+.bt-timeline div { display: grid; gap: 2px; }
+.bt-timeline strong { font-size: 15px; }
+.bt-timeline small { font-size: 14px; color: var(--bk-muted); }
+.bt-timeline .is-next strong { color: var(--bk-muted); }
+.bk-row-title { padding: 0; border: 0; background: none; text-align: left; font: inherit; color: inherit; cursor: pointer; }
+.bk-row-title strong { text-decoration: underline; text-decoration-color: var(--bk-line); text-underline-offset: 4px; }
+.bk-row-title:hover strong { text-decoration-color: currentColor; }
+@media (max-width: 480px) {
+  .bt-paper { padding: 14px; }
+  .bt-grid { grid-template-columns: 1fr; }
+  .bt-grid > div:not(.bt-wide) { border-left: 0; }
+  .bt-grid > div:nth-last-child(2) { border-bottom: 1px solid var(--bk-line); }
+  .bt-barcode { height: 48px; }
+}
