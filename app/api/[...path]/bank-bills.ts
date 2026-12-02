@@ -29,7 +29,7 @@ export function newBillCode() {
 }
 
 /** Consulta usada em todas as listas de boleto. O valor já vem com multa e juros de hoje. */
-const BILL = `SELECT b.id,b.code,b.description,b.amount,b.status,b.paid_amount,b.payer_id,b.issuer_id,b.class_id,b.fine_pct,b.interest_pct,b.accepted,
+const BILL = `SELECT b.id,b.code,b.description,b.amount,b.status,b.paid_amount,b.created_at,b.paid_at,b.payer_id,b.issuer_id,b.class_id,b.fine_pct,b.interest_pct,b.accepted,
   to_char(b.due_date,'YYYY-MM-DD') AS due, CASE WHEN b.accepted THEN GREATEST(0, rb_today()-b.due_date) ELSE 0 END AS late_days,
   CASE WHEN b.accepted THEN rb_bill_total(b.amount,b.fine_pct,b.interest_pct,b.due_date,rb_today()) ELSE b.amount END AS total,
   i.customer_name AS issuer_name, p.customer_name AS payer_name
@@ -42,13 +42,14 @@ export function billView(row: Row) {
     amount: money(row.amount), total: open ? money(row.total) : money(row.paid_amount ?? row.amount),
     dueDate: row.due, lateDays: open ? Number(row.late_days) : 0, status: row.status, accepted: Boolean(row.accepted),
     finePct: money(row.fine_pct), interestPct: money(row.interest_pct),
+    createdAt: row.created_at ?? null, paidAt: row.paid_at ?? null,
   };
 }
 
-/** Boletos abertos e pagos há pouco de uma conta. */
 /** Boletos abertos de uma turma, para o professor. */
 export const classBillsStep = (classId: number): Step => [`${BILL} WHERE b.class_id=$1 AND b.status='ABERTO' ORDER BY b.due_date,b.id LIMIT 100`, [classId]];
 
+/** Boletos abertos e pagos há pouco de uma conta. */
 export const billsStep = (payerId: number): Step => [
   `${BILL} WHERE b.payer_id=$1 AND (b.status='ABERTO' OR b.paid_at > CURRENT_TIMESTAMP - INTERVAL '30 days') ORDER BY b.status, b.due_date, b.id LIMIT 60`, [payerId],
 ];

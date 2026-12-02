@@ -22,7 +22,7 @@ export const dayFromNow = (days: number) => {
 };
 
 export type Movement = { id: number; title: string; detail: string; amount: number; type: "credit" | "debit"; occurredAt: string };
-export type BillView = { id: number; code: string; description: string; issuer: string; payer: string | null; amount: number; total: number; dueDate: string; lateDays: number; status: string; accepted: boolean; finePct: number; interestPct: number };
+export type BillView = { id: number; code: string; description: string; issuer: string; payer: string | null; amount: number; total: number; dueDate: string; lateDays: number; status: string; accepted: boolean; finePct: number; interestPct: number; createdAt?: string | null; paidAt?: string | null };
 
 /** Chama a API e devolve a resposta, ou a mensagem de erro pronta para a pessoa. */
 export async function callBank<T = { message?: string }>(path: string, method = "GET", body?: unknown): Promise<T> {
