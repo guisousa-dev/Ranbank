@@ -364,7 +364,7 @@ export function ModuleQuizCard({ quiz, moduleTitle }: { quiz: ModuleQuiz; module
     const nextHits = quiz.questions.filter((question, questionIndex) => next[questionIndex] === question.answer).length;
     if (quiz.sticker && Object.keys(next).length === total && nextHits >= quiz.sticker.min) earn(quiz.sticker.id);
   };
-  const band = hits >= 8 ? "Você domina o módulo." : hits >= 5 ? "Bom caminho. Releia as aulas indicadas nas questões que errou." : "Vale rever as três aulas antes de seguir.";
+  const band = hits >= total * 0.8 ? "Você domina o módulo." : hits >= total / 2 ? "Bom caminho. Releia as aulas indicadas nas questões que errou." : "Vale rever as aulas do módulo antes de seguir.";
   return (
     <div className="nb-quiz" data-ruled>
       <p>{total} perguntas sobre o módulo “{moduleTitle}”. A resposta e a explicação aparecem na hora.</p>
@@ -417,11 +417,11 @@ const DIAGNOSTIC = [
 ];
 const FREQUENCY = ["Quase nunca", "Às vezes", "Quase sempre"];
 const AREAS = [
-  { name: "Consciência dos gastos", low: "O dinheiro \"some\" sem você saber para onde. Comece pelo desafio dos 7 dias, na Aula 2.", mid: "Você tem uma ideia geral, mas faltam detalhes.", high: "Você sabe para onde vai o seu dinheiro. Ótima base para o orçamento do Módulo 2." },
-  { name: "Planejamento", low: "As contas chegam de surpresa e não há metas definidas. Veja a Aula 3.", mid: "Existe planejamento, mas nem sempre ele é seguido.", high: "Você antecipa compromissos e tem objetivos claros." },
-  { name: "Controle de impulsos", low: "Compras não planejadas pesam no mês. Estude a Aula 2 e a simulação da Aula 3.", mid: "Alguns impulsos aparecem, principalmente em promoções.", high: "Você costuma pensar antes de comprar." },
-  { name: "Emoções e dinheiro", low: "Gastar pode estar servindo como alívio. A Aula 2 traz alternativas.", mid: "Às vezes a emoção decide por você.", high: "Você lida com o dinheiro com mais tranquilidade." },
-  { name: "Influência social", low: "A comparação e os convites pesam nas escolhas. Veja a Aula 3.", mid: "Você sente a pressão, mas às vezes consegue dizer não.", high: "Você decide pelo seu orçamento, não pelo dos outros." },
+  { name: "Consciência dos gastos", low: "O dinheiro \"some\" sem você saber para onde. Comece pelo desafio dos 7 dias, na Aula 1.", mid: "Você tem uma ideia geral, mas faltam detalhes.", high: "Você sabe para onde vai o seu dinheiro. Ótima base para o orçamento do Módulo 2." },
+  { name: "Planejamento", low: "As contas chegam de surpresa e não há metas definidas. Veja as Aulas 3 e 4.", mid: "Existe planejamento, mas nem sempre ele é seguido.", high: "Você antecipa compromissos e tem objetivos claros." },
+  { name: "Controle de impulsos", low: "Compras não planejadas pesam no mês. Estude a Aula 1 e a simulação da Aula 2.", mid: "Alguns impulsos aparecem, principalmente em promoções.", high: "Você costuma pensar antes de comprar." },
+  { name: "Emoções e dinheiro", low: "Gastar pode estar servindo como alívio. A Aula 1 traz alternativas.", mid: "Às vezes a emoção decide por você.", high: "Você lida com o dinheiro com mais tranquilidade." },
+  { name: "Influência social", low: "A comparação e os convites pesam nas escolhas. Veja a Aula 4.", mid: "Você sente a pressão, mas às vezes consegue dizer não.", high: "Você decide pelo seu orçamento, não pelo dos outros." },
 ];
 const BANDS = [
   { max: 8, name: "Começando a jornada", text: "Muitas decisões ainda acontecem no automático. Ótimo momento para começar: pequenos ajustes já trazem clareza nas primeiras semanas." },

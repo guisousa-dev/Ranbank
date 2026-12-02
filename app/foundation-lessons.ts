@@ -89,7 +89,7 @@ export type Lesson = {
   /** De 3 a 5 tópicos curtos. */
   sections: Array<{ title: string; body: Block[] }>;
   /** Atividade para fazer no fim. A resposta fica escondida até a pessoa pedir. */
-  activity: { title: string; steps: string[]; answer?: string; note?: string; fields?: string[] };
+  activity: { title: string; steps: string[]; /** Uma lista vira tópicos separados na resposta. */ answer?: string | string[]; note?: string; fields?: string[] };
   /** Resumo em 3 pontos. */
   recap: [string, string, string];
   /** Material para baixar (PDF, por exemplo), sempre com o tamanho. */
@@ -214,7 +214,7 @@ export function lessonMinutes(lesson: Lesson) {
     ...lesson.goals,
     ...lesson.sections.flatMap((section) => [section.title, ...section.body.map(blockText)]),
     ...lesson.activity.steps,
-    lesson.activity.answer ?? "",
+    ...[lesson.activity.answer ?? ""].flat(),
     ...lesson.recap,
   ].join(" ");
   return Math.max(3, Math.round(words(text) / 150) + 2) + lessonVideos(lesson).reduce((total, video) => total + video.minutes, 0);
